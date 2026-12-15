@@ -1,0 +1,4 @@
+name: hotel-room-management
+packages:
+  - "apps/*"
+  - "packages/*"
