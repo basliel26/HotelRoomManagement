@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
+import { db } from '../lib/db'
 import type { Profile } from '@hrm/domain'
 
 type AuthState = {
@@ -21,10 +22,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null)
 
   async function loadProfile(userId: string) {
-    if (!supabase) return null
-    const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).single()
-    if (error) throw error
-    return data as Profile
+    if (supabase) {
+      const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).single()
+      if (!error && data) return data as Profile
+    }
+    const local = await db.list('profiles') as any[]
+    return local.find(p => p.id === userId) as Profile || null
   }
 
   useEffect(() => {

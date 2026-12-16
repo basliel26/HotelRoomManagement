@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
+import { Card, Input, Button } from '../components/ui'
 
 export function LoginPage() {
   const { signIn, error } = useAuth()
@@ -16,26 +17,25 @@ export function LoginPage() {
   }
 
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#0f1412' }}>
-      <form onSubmit={submit} className="card" style={{ width: 380, display: 'grid', gap: 14 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 24, color: '#e7efe9' }}>Woliso Hotel</h1>
-          <p style={{ margin: '6px 0 0', color: '#9aaca3' }}>Sign in to Room Management</p>
+    <div className="flex min-h-screen items-center justify-center p-4 bg-brand-bg">
+      <Card className="w-full max-w-md">
+        <div className="text-center mb-6">
+          <h1 className="text-2xl font-bold text-brand-text">Woliso Hotel</h1>
+          <p className="text-brand-muted">Sign in to Room Management</p>
         </div>
-        <label style={{ display: 'grid', gap: 6 }}>
-          <span style={{ color: '#9aaca3', fontSize: 13 }}>Email</span>
-          <input value={email} onChange={e => setEmail(e.target.value)} type="email" required style={inputStyle} />
-        </label>
-        <label style={{ display: 'grid', gap: 6 }}>
-          <span style={{ color: '#9aaca3', fontSize: 13 }}>Password</span>
-          <input value={password} onChange={e => setPassword(e.target.value)} type="password" required style={inputStyle} />
-        </label>
-        {(localErr || error) && <div style={{ color: '#f87171', fontSize: 13 }}>{localErr || error}</div>}
-        <button disabled={busy} style={btnStyle}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      </form>
+        <form onSubmit={submit} className="grid gap-4">
+          <div className="flex flex-col gap-1">
+            <span className="text-sm text-brand-muted">Email</span>
+            <Input value={email} onChange={e => setEmail(e.target.value)} type="email" required />
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-sm text-brand-muted">Password</span>
+            <Input value={password} onChange={e => setPassword(e.target.value)} type="password" required />
+          </div>
+          {(localErr || error) && <div className="text-sm text-brand-danger">{localErr || error}</div>}
+          <Button disabled={busy} variant="primary" className="w-full">{busy ? 'Signing in…' : 'Sign in'}</Button>
+        </form>
+      </Card>
     </div>
   )
 }
-
-const inputStyle: React.CSSProperties = { background: '#1d2522', border: '1px solid #2a3531', color: '#e7efe9', padding: '10px 12px', borderRadius: 8, outline: 'none' }
-const btnStyle: React.CSSProperties = { background: '#2fb67a', color: '#072016', border: 'none', padding: '10px 12px', borderRadius: 8, fontWeight: 700, cursor: 'pointer' }

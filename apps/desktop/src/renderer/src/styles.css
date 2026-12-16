@@ -1,11 +1,75 @@
-:root { color-scheme: dark; --bg:#0f1412; --panel:#171d1a; --panel2:#1d2522; --line:#2a3531; --text:#e7efe9; --muted:#9aaca3; --accent:#2fb67a; --accent2:#1f8f5f; }
-*{box-sizing:border-box} body{margin:0;font-family:Segoe UI,system-ui,sans-serif;background:var(--bg);color:var(--text)}
-.app{display:flex;min-height:100vh}
-.sidebar{width:240px;background:#121816;border-right:1px solid var(--line);padding:24px 16px;display:flex;flex-direction:column;gap:6px}
-.brand{font-size:20px;font-weight:700}.brand-sub{color:var(--muted);font-size:13px;margin-bottom:18px}
-.nav{display:block;padding:10px 12px;border-radius:8px;color:var(--muted);text-decoration:none;margin-bottom:4px}
-.nav:hover{background:var(--panel2);color:var(--text)} .nav.active{background:#163a2a;color:#b9f0d5}
-.sidebar-foot{margin-top:auto;color:var(--muted);font-size:12px;padding:12px}
-.main{flex:1;padding:32px}
-.page-header h1{margin:0 0 6px;font-size:30px}.page-header p{margin:0 0 24px;color:var(--muted)}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;color:var(--muted)}
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --bg: #0f1412;
+  --panel: #171d1a;
+  --panel2: #1d2522;
+  --line: #2a3531;
+  --text: #e7efe9;
+  --muted: #9aaca3;
+  --accent: #2fb67a;
+  --accent2: #1f8f5f;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Inter, system-ui, sans-serif;
+  overflow-x: hidden;
+}
+
+.card {
+  @apply rounded-card border border-brand-line bg-brand-panel p-5 text-brand-text;
+}
+
+.sidebar {
+  width: 240px;
+  background: #121816;
+  border-right: 1px solid var(--line);
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.main {
+  flex: 1;
+  padding: 32px;
+}
+
+.page-header h1 {
+  margin: 0 0 6px;
+  font-size: 30px;
+}
+.page-header p {
+  margin: 0 0 24px;
+  color: var(--muted);
+}
+
+.nav {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--muted);
+  text-decoration: none;
+  margin-bottom: 4px;
+}
+.nav:hover {
+  background: var(--panel2);
+  color: var(--text);
+}
+.nav.active {
+  background: #163a2a;
+  color: #b9f0d5;
+}
