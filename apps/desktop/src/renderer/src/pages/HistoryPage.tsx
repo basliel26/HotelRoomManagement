@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Plus } from 'lucide-react'
 import { db } from '../lib/db'
-import { SyncBar } from '../components/SyncBar'
+import { useSyncRefresh } from '../lib/useSyncRefresh'
 import { useAuth } from '../context/AuthContext'
 import { useBranch } from '../context/BranchContext'
 import { BranchPicker } from '../components/BranchPicker'
 import { printRentalReceipt } from '../lib/receipt'
 import { buildEffectivePayments, inDateRange, summarizeRevenue } from '../lib/revenue'
-import { Page, PageHeader, Card, Button, Input, Select, Badge, StatCard } from '../components/ui'
+import { Page, PageHeader, Card, Button, Input, Select, Badge, StatCard, Modal } from '../components/ui'
 
 type Rental = any
 type Payment = any
@@ -47,6 +48,7 @@ export function HistoryPage() {
   const [msg, setMsg] = useState('')
   const [paymentForm, setPaymentForm] = useState({ rental_id:'', amount:'', payment_method:'cash', paid_at:new Date().toISOString().slice(0,16), note:'' })
   const [paymentError, setPaymentError] = useState('')
+  const [paymentOpen, setPaymentOpen] = useState(false)
 
   async function load() {
     const b = profile?.role === 'admin' ? (branchId || null) : (profile?.branch_id || null)
@@ -64,6 +66,7 @@ export function HistoryPage() {
     setMealServices(meals as any[])
   }
   useEffect(()=>{ load() }, [profile?.id, branchId])
+  useSyncRefresh(load)
 
   const rentalById = useMemo(() => new Map(rentals.map(r => [r.id, r] as const)), [rentals])
   const roomById = useMemo(() => new Map(rooms.map(r => [r.id, r] as const)), [rooms])
@@ -138,17 +141,17 @@ export function HistoryPage() {
         note: paymentForm.note.trim() || 'Additional payment'
       })
       setPaymentForm({ rental_id:'', amount:'', payment_method:'cash', paid_at:new Date().toISOString().slice(0,16), note:'' })
+      setPaymentOpen(false)
       await load(); setMsg('Payment recorded (queued).')
     } catch (err:any) { setPaymentError('Record payment failed: ' + (err?.message || String(err))) }
   }
 
   return (
     <Page>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <PageHeader title="History & Revenue" description="Rental history, payments, extensions, and revenue reports." />
-        <BranchPicker />
+        <div className="flex items-center gap-3"><BranchPicker /><Button onClick={()=>setPaymentOpen(true)} variant="primary"><Plus className="mr-2 h-4 w-4" />Record payment</Button></div>
       </div>
-      <SyncBar onSynced={load} />
       {msg && <Card>{msg}</Card>}
 
       <Card>
@@ -182,13 +185,11 @@ export function HistoryPage() {
         <StatCard label="Cash / Transfer" value={'ETB ' + cash.toFixed(2) + ' / ' + transfer.toFixed(2)} />
       </div>
 
-      <Card>
-        <PageHeader title="Record payment" />
-        <form onSubmit={recordPayment} className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+      <Modal open={paymentOpen} onClose={()=>setPaymentOpen(false)} title="Record payment" description="Add an additional payment to a guest ledger." size="lg">
+        <form onSubmit={recordPayment} className="grid gap-4">
           <Select
             value={paymentForm.rental_id}
             onChange={e=>setPaymentForm({...paymentForm,rental_id:e.target.value})}
-            className="w-auto max-w-sm"
             required
           >
             <option value="">Select rental</option>
@@ -203,10 +204,9 @@ export function HistoryPage() {
             step="0.01"
             value={paymentForm.amount}
             onChange={e=>setPaymentForm({...paymentForm,amount:e.target.value})}
-            className="w-auto max-w-xs"
             required
           />
-          <Select value={paymentForm.payment_method} onChange={e=>setPaymentForm({...paymentForm,payment_method:e.target.value})} className="w-auto max-w-xs">
+          <Select value={paymentForm.payment_method} onChange={e=>setPaymentForm({...paymentForm,payment_method:e.target.value})}>
             <option value="cash">Cash</option>
             <option value="transfer">Transfer</option>
           </Select>
@@ -214,19 +214,20 @@ export function HistoryPage() {
             type="datetime-local"
             value={paymentForm.paid_at}
             onChange={e=>setPaymentForm({...paymentForm,paid_at:e.target.value})}
-            className="w-auto max-w-sm"
             required
           />
           <Input
             placeholder="Note (optional)"
             value={paymentForm.note}
             onChange={e=>setPaymentForm({...paymentForm,note:e.target.value})}
-            className="w-auto max-w-sm"
           />
-          <Button type="submit" variant="primary">Record</Button>
+          <div className="flex justify-end gap-3 border-t border-brand-line pt-5">
+            <Button type="button" variant="secondary" onClick={()=>setPaymentOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="primary">Record payment</Button>
+          </div>
         </form>
         {paymentError && <div className="mt-3 text-xs text-brand-danger">{paymentError}</div>}
-      </Card>
+      </Modal>
 
       <Card>
         <div className="flex items-center justify-between mb-3">

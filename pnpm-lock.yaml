@@ -10,6 +10,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@fontsource/montserrat':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@hrm/domain':
         specifier: workspace:*
         version: link:../../packages/domain
@@ -378,6 +381,9 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
+
+  '@fontsource/montserrat@5.3.1':
+    resolution: {integrity: sha512-VdIu3cnNYsyqT7MNt6IV9vLdSjFnoI+ZoZwSoY6Rs28fWKsd9kZ76JcwE2i9ONC98Tkadvrhjy838WMnGa+NwQ==}
 
   '@isaacs/fs-minipass@4.0.1':
     resolution: {integrity: sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==}
@@ -2414,6 +2420,8 @@ snapshots:
 
   '@esbuild/win32-x64@0.25.12':
     optional: true
+
+  '@fontsource/montserrat@5.3.1': {}
 
   '@isaacs/fs-minipass@4.0.1':
     dependencies:

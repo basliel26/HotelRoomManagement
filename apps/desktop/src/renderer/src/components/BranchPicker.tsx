@@ -7,9 +7,14 @@ export function BranchPicker() {
   const { branchId, setBranchId, branches } = useBranch()
   if (profile?.role !== 'admin') return null
   return (
-    <label className="flex items-center gap-2 text-sm text-brand-muted">
-      Branch
-      <Select value={branchId} onChange={e=>setBranchId(e.target.value)} className="w-fit max-w-xs"/>
+    <label className="flex items-center gap-2 rounded-lg border border-brand-line bg-brand-panel px-3 py-1.5 text-sm shadow-sm">
+      <span className="text-brand-muted">Branch</span>
+      <Select value={branchId} onChange={e=>setBranchId(e.target.value)} className="w-fit max-w-[180px] border-0 bg-transparent p-0 pr-7 text-sm shadow-none focus:ring-0">
+        <option value="">All branches</option>
+        {branches.map(branch => (
+          <option key={branch.id} value={branch.id}>{branch.name}</option>
+        ))}
+      </Select>
     </label>
   )
 }

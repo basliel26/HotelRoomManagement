@@ -4,6 +4,11 @@ import { HashRouter } from 'react-router-dom'
 import { App } from './App'
 import { AuthProvider } from './context/AuthContext'
 import { BranchProvider } from './context/BranchContext'
+import { ThemeProvider } from './context/ThemeContext'
+import '@fontsource/montserrat/400.css'
+import '@fontsource/montserrat/500.css'
+import '@fontsource/montserrat/600.css'
+import '@fontsource/montserrat/700.css'
 import './styles.css'
 
 function ErrorBoundary({ children }: { children: React.ReactNode }) {
@@ -45,13 +50,15 @@ function ErrorBoundary({ children }: { children: React.ReactNode }) {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <HashRouter>
-      <AuthProvider>
-        <BranchProvider>
-          <ErrorBoundary>
-            <App />
-          </ErrorBoundary>
-        </BranchProvider>
-      </AuthProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <BranchProvider>
+            <ErrorBoundary>
+              <App />
+            </ErrorBoundary>
+          </BranchProvider>
+        </AuthProvider>
+      </ThemeProvider>
     </HashRouter>
   </React.StrictMode>
 )

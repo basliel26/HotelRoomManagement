@@ -1,5 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: 'class',
   content: [
     './index.html',
     './src/renderer/src/**/*.{js,ts,jsx,tsx}'
@@ -8,20 +9,23 @@ export default {
     extend: {
       colors: {
         brand: {
-          bg: '#0f1412',
-          panel: '#171d1a',
-          panel2: '#1d2522',
-          line: '#2a3531',
-          text: '#e7efe9',
-          muted: '#9aaca3',
-          accent: '#2fb67a',
-          accent2: '#1f8f5f',
-          danger: '#fca5a5',
-          dangerBg: '#5a2a2a'
+          bg: 'rgb(var(--brand-bg) / <alpha-value>)',
+          panel: 'rgb(var(--brand-panel) / <alpha-value>)',
+          panel2: 'rgb(var(--brand-panel2) / <alpha-value>)',
+          line: 'rgb(var(--brand-line) / <alpha-value>)',
+          text: 'rgb(var(--brand-text) / <alpha-value>)',
+          muted: 'rgb(var(--brand-muted) / <alpha-value>)',
+          accent: 'rgb(var(--brand-accent) / <alpha-value>)',
+          accent2: 'rgb(var(--brand-accent2) / <alpha-value>)',
+          secondary: 'rgb(var(--brand-secondary) / <alpha-value>)',
+          danger: 'rgb(var(--brand-danger) / <alpha-value>)',
+          dangerBg: 'rgb(var(--brand-danger-bg) / <alpha-value>)',
+          dark: 'rgb(var(--brand-dark) / <alpha-value>)',
+          dark2: 'rgb(var(--brand-dark2) / <alpha-value>)'
         }
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif']
+        sans: ['Montserrat', 'system-ui', 'sans-serif']
       },
       borderRadius: {
         card: '12px',

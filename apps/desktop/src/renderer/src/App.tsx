@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { NavLink, Route, Routes } from 'react-router-dom'
+import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard,
   Building2,
@@ -21,10 +21,12 @@ import { UsersPage } from './pages/UsersPage'
 import { LoginPage } from './pages/LoginPage'
 import { Button } from './components/ui'
 import { useAuth } from './context/AuthContext'
+import { SyncBar } from './components/SyncBar'
 
 export function App() {
   const { session, profile, loading, signOut } = useAuth()
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const location = useLocation()
   if (loading) return <div className="flex min-h-screen items-center justify-center text-brand-muted">Loading…</div>
   if (!session) return <LoginPage />
   if (!profile) return <MissingProfile onSignOut={signOut} email={session.user.email || ''} />
@@ -36,10 +38,22 @@ export function App() {
     .toUpperCase()
     .slice(0, 2)
 
+  const pageTitles: Record<string, { title: string; description?: string }> = {
+    '/': { title: 'Overview', description: 'Branch performance and hotel activity.' },
+    '/rooms': { title: 'Rooms', description: 'Room types and property inventory.' },
+    '/rentals': { title: 'Reservations', description: 'Check-in, checkout, extensions and cancellations.' },
+    '/history': { title: 'History & Revenue', description: 'Guest history and financial reporting.' },
+    '/breakfast': { title: 'Breakfast Service', description: 'Meals and guest breakfast charges.' },
+    '/branches': { title: 'Branches', description: 'Manage hotel locations.' },
+    '/users': { title: 'Users', description: 'Staff accounts and access.' },
+    '/settings': { title: 'Settings', description: 'Account, sync and local data tools.' }
+  }
+  const currentPage = pageTitles[location.pathname] || pageTitles['/']
+
   const nav = [
-    { to: '/', label: 'Dashboard', icon: <LayoutDashboard className="w-5 h-5 shrink-0" /> },
+    { to: '/', label: 'Overview', icon: <LayoutDashboard className="w-5 h-5 shrink-0" /> },
     { to: '/rooms', label: 'Rooms', icon: <Building2 className="w-5 h-5 shrink-0" /> },
-    { to: '/rentals', label: 'Rentals', icon: <Key className="w-5 h-5 shrink-0" /> },
+    { to: '/rentals', label: 'Reservations', icon: <Key className="w-5 h-5 shrink-0" /> },
     { to: '/history', label: 'History', icon: <History className="w-5 h-5 shrink-0" /> },
     { to: '/breakfast', label: 'Breakfast', icon: <Coffee className="w-5 h-5 shrink-0" /> },
     ...(profile.role === 'admin'
@@ -60,7 +74,7 @@ export function App() {
 
   return (
     <div className="min-h-screen relative overflow-x-hidden">
-      <header className="fixed top-0 left-0 right-0 z-40 h-16 border-b border-brand-line bg-brand-panel flex items-center justify-between px-4">
+      <header className="fixed top-0 left-0 right-0 z-40 h-[72px] border-b border-brand-line bg-brand-panel/95 backdrop-blur flex items-center justify-between px-4 sm:px-6">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -72,37 +86,48 @@ export function App() {
             <span className="w-5 h-0.5 bg-brand-text mb-1.5 block"></span>
             <span className="w-5 h-0.5 bg-brand-text block"></span>
           </button>
-          <div className="text-xl font-bold text-brand-text hidden sm:block">Woliso Hotel</div>
+          <div className="hidden h-10 w-10 items-center justify-center rounded-xl bg-brand-dark text-sm font-bold text-white lg:flex">W</div>
+          <div className="hidden lg:block">
+            <div className="text-sm font-bold text-brand-text">Woliso Hotel</div>
+            <div className="text-xs capitalize text-brand-muted">{profile.role} workspace</div>
+          </div>
+          <div className="hidden sm:flex flex-col border-l border-brand-line pl-5">
+            <span className="text-sm font-semibold text-brand-text">{currentPage.title}</span>
+            {currentPage.description && <span className="hidden text-xs text-brand-muted xl:block">{currentPage.description}</span>}
+          </div>
         </div>
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-brand-accent text-[#072016] flex items-center justify-center text-sm font-bold">
+            <div className="w-9 h-9 rounded-full bg-emerald-100 text-brand-accent dark:bg-blue-950 flex items-center justify-center text-sm font-bold">
               {initials}
             </div>
-            <span className="hidden sm:block text-sm text-brand-text">{profile.full_name || session?.user.email}</span>
+            <div className="hidden sm:block">
+              <div className="text-sm font-semibold text-brand-text">{profile.full_name || session?.user.email}</div>
+              <div className="text-xs capitalize text-brand-muted">{profile.role}</div>
+            </div>
           </div>
-          <Button variant="danger" size="sm" onClick={signOut}>
-            Sign out
-          </Button>
+          <SyncBar />
+          <Button variant="danger" size="sm" onClick={signOut}>Sign out</Button>
         </div>
       </header>
 
       {sidebarOpen && (
-        <div className="fixed inset-0 z-10 bg-black/60 lg:hidden" onClick={closeSidebar} />
+        <div className="fixed inset-0 z-10 bg-slate-900/25 backdrop-blur-sm lg:hidden" onClick={closeSidebar} />
       )}
 
       <aside
-        className={`fixed left-0 z-20 w-64 top-16 h-[calc(100vh-4rem)] border-r border-brand-line bg-[#121816] transform transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0 overflow-y-auto`}
+        className={`fixed left-0 z-20 w-64 top-[72px] h-[calc(100vh-72px)] border-r border-brand-line bg-brand-dark transform transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0 overflow-y-auto`}
       >
-        <nav className="flex flex-col gap-1 min-h-0 px-2 pt-6 lg:pt-8 pb-4">
+        <nav className="flex flex-col gap-1 px-3 pt-6 pb-24">
+          <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-100/50">Workspace</p>
           {nav.map((n) => (
-            <div key={n.to} className="mx-2 mb-1">
+            <div key={n.to} className="mb-1">
               <NavLink
                 to={n.to}
                 end={n.to === '/'}
                 onClick={closeSidebar}
                 className={({ isActive }) =>
-                  `w-full flex items-center gap-2 rounded-xl px-3 py-2 text-brand-muted hover:bg-brand-panel2 hover:text-brand-text transition-colors ${isActive ? 'bg-[#163a2a] text-[#b9f0d5] font-medium' : ''}`
+                  `w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-emerald-50/65 transition-colors ${isActive ? 'bg-brand-secondary/15 text-brand-secondary font-semibold shadow-sm' : 'hover:bg-white/10 hover:text-white'}`
                 }
               >
                 {n.icon}
@@ -111,15 +136,15 @@ export function App() {
             </div>
           ))}
         </nav>
-        <div className="absolute bottom-0 left-0 right-0 p-4">
-          <div className="mb-3 text-xs">Offline-first • v0.1</div>
-          <Button variant="danger" onClick={signOut} className="w-full">
+        <div className="absolute bottom-0 left-0 right-0 border-t border-white/10 bg-brand-dark p-4">
+          <div className="mb-3 px-2 text-xs text-emerald-100/50">Offline-first • v0.1</div>
+          <Button variant="secondary" onClick={signOut} className="w-full border-white/10 bg-white/10 text-white hover:bg-white/15">
             Sign out
           </Button>
         </div>
       </aside>
 
-      <main className="flex-1 min-w-0 overflow-y-auto pt-16 lg:pl-64">
+      <main className="min-h-screen pt-[72px] lg:pl-64">
         <Routes>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/rooms" element={<RoomsPage />} />

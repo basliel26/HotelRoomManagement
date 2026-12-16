@@ -1,21 +1,26 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { runSync } from '../lib/sync'
 import { Button } from './ui'
+import { RefreshCw } from 'lucide-react'
 
-type Props = { onSynced?: () => void | Promise<void> }
-
-export function SyncBar({ onSynced }: Props) {
+export function SyncBar() {
   const [status, setStatus] = useState('Not synced yet')
   const [busy, setBusy] = useState(false)
+  const running = useRef(false)
   async function syncNow() {
+    if (running.current) return
+    running.current = true
     setBusy(true)
     setStatus('Syncing...')
-    const r = await runSync()
-    setBusy(false)
-    setStatus(r.error ? `Sync error: ${r.error}` : `Synced: pushed ${r.pushed}, pulled ${r.pulled}, ID scans ${r.scans}`)
-    if (!r.error) {
-      await onSynced?.()
-      window.dispatchEvent(new Event('hrm:synced'))
+    try {
+      const r = await runSync()
+      setStatus(r.error ? `Sync error: ${r.error}` : `Synced · ${r.pushed} up · ${r.pulled} down`)
+      if (!r.error) window.dispatchEvent(new Event('hrm:synced'))
+    } catch (error) {
+      setStatus(`Sync error: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      running.current = false
+      setBusy(false)
     }
   }
   useEffect(() => {
@@ -24,13 +29,11 @@ export function SyncBar({ onSynced }: Props) {
     return () => clearInterval(t)
   }, [])
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-5">
-      <div className="flex items-center gap-2">
-        <Button onClick={syncNow} disabled={busy} variant="secondary" size="sm">
-          {busy ? 'Syncing...' : 'Sync now'}
-        </Button>
-        <span className="text-xs text-brand-muted">{status}</span>
-      </div>
+    <div className="flex items-center gap-2">
+      <span className={`hidden max-w-48 truncate text-[11px] sm:block ${status.startsWith('Sync error') ? 'text-brand-danger' : 'text-brand-muted'}`} title={status}>{status}</span>
+      <Button onClick={syncNow} disabled={busy} variant="secondary" size="sm" className="whitespace-nowrap">
+        <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} />{busy ? 'Syncing' : 'Sync now'}
+      </Button>
     </div>
   )
 }

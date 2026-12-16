@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Plus, Search } from 'lucide-react'
 import { db } from '../lib/db'
-import { SyncBar } from '../components/SyncBar'
+import { useSyncRefresh } from '../lib/useSyncRefresh'
 import { useAuth } from '../context/AuthContext'
 import { useBranch } from '../context/BranchContext'
 import { BranchPicker } from '../components/BranchPicker'
 import { calcTotal, nightsBetween } from '@hrm/domain'
 import { printRentalReceipt } from '../lib/receipt'
 import { idCaptureApi, idScanQueueApi, getIdScanUrl, uploadIdScan, type CapturedIdScan, type IdScanSide } from '../lib/idScans'
-import { Page, PageHeader, Card, Button, Input, Select, Textarea, Dialog } from '../components/ui'
+import { Page, PageHeader, Card, Button, Input, Select, Textarea, Dialog, Modal } from '../components/ui'
 
 type Room = { id:string; room_number:string; room_type_id:string; branch_id:string }
 type RoomType = { id:string; name:string; base_price:number }
@@ -38,6 +39,8 @@ export function RentalsPage() {
   const [rooms, setRooms] = useState<Room[]>([])
   const [types, setTypes] = useState<RoomType[]>([])
   const [rentals, setRentals] = useState<Rental[]>([])
+  const [createOpen, setCreateOpen] = useState(false)
+  const [search, setSearch] = useState('')
   const [branches, setBranches] = useState<any[]>([])
   const [msg, setMsg] = useState('')
   const [form, setForm] = useState({ room_id:'', customer_name:'', customer_phone:'', customer_id_number:'', check_in:'', expected_check_out:'', daily_rate:'', payment_method:'cash', notes:'' })
@@ -95,8 +98,12 @@ export function RentalsPage() {
     setRooms(rms as any); setTypes(tps as any); setRentals(rts as any); setBranches(brs as any[])
   }
   useEffect(()=>{ load() }, [profile?.id, branchId])
+  useSyncRefresh(load)
 
   const active = useMemo(()=>rentals.filter((r:any)=>r.status==='active'), [rentals])
+  const filteredActive = useMemo(() => active.filter((r:any) =>
+    `${r.customer_name} ${r.customer_phone} ${rooms.find(room => room.id === r.room_id)?.room_number || ''}`.toLowerCase().includes(search.toLowerCase())
+  ), [active, rooms, search])
   const occupied = new Set(active.map((r:any)=>r.room_id))
   const availableRooms = rooms.filter(r => !occupied.has(r.id))
 
@@ -201,6 +208,7 @@ export function RentalsPage() {
       setFormErrors({})
       setDraftId(newDraftId())
       setCaptures({ front:null, back:null })
+      setCreateOpen(false)
       await load(); setMsg('Checked in (queued). ' + nightsBetween(checkInStr, expectedStr) + ' night(s), ETB ' + totalAmt + '.' + (queued ? ` ${queued} ID scan(s) queued for upload.` : ''))
     } catch (err:any) { setMsg('Check-in failed: ' + (err?.message || String(err))) }
   }
@@ -287,16 +295,13 @@ export function RentalsPage() {
 
   return (
     <Page>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <PageHeader title="Rentals" description="Check-in, checkout, extend, and cancel." />
-        <BranchPicker />
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <PageHeader title="Reservations" description="Check-in, checkout, extend and manage guest stays." />
+        <div className="flex items-center gap-3"><BranchPicker /><Button onClick={()=>setCreateOpen(true)} variant="primary"><Plus className="mr-2 h-4 w-4" />New check-in</Button></div>
       </div>
-      <SyncBar onSynced={load} />
       {msg && <Card>{msg}</Card>}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-4">
-          <Card>
-            <PageHeader title="New check-in" />
+      <div className="grid grid-cols-1 gap-6">
+        <Modal open={createOpen} onClose={()=>setCreateOpen(false)} title="New check-in" description="Register the guest and assign an available room." size="lg">
             <form onSubmit={createRental} className="grid gap-4">
               <div className="flex flex-col gap-1">
                 <span className="text-sm text-brand-muted">Room</span>
@@ -401,29 +406,32 @@ export function RentalsPage() {
               </Select>
               <Textarea placeholder="Notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})} />
               <p className="text-sm text-brand-muted">Total: ETB {total}</p>
-              <Button type="submit" variant="primary" className="w-fit">Check in</Button>
+              <div className="flex justify-end gap-3 border-t border-brand-line pt-5">
+                <Button type="button" variant="secondary" onClick={()=>setCreateOpen(false)}>Cancel</Button>
+                <Button type="submit" variant="primary">Check in guest</Button>
+              </div>
             </form>
-          </Card>
-        </div>
-        <div className="lg:col-span-8">
-          <Card>
-            <PageHeader title="Active rentals" description={`(${active.length})`} />
+        </Modal>
+        <div>
+          <Card className="p-0 overflow-hidden">
+            <div className="flex flex-col gap-3 border-b border-brand-line px-5 py-4 sm:flex-row sm:items-center">
+              <PageHeader title="Active rentals" description={`${filteredActive.length} active guests`} />
+              <div className="relative w-full max-w-md sm:ml-auto">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
+                <Input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search guest or room" className="pl-10" />
+              </div>
+            </div>
             <div className="divide-y divide-brand-line">
-              {active.map((r:any) => {
+              {filteredActive.map((r:any) => {
                 const room = rooms.find(x=>x.id===r.room_id)
                 return (
-                  <div key={r.id} className="flex flex-col gap-2 p-3 last:border-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <span className="text-brand-text">{r.customer_name}</span>
-                        <span className="text-xs text-brand-muted ml-1">Room {room?.room_number || '?'}</span>
-                      </div>
-                      <span className="text-brand-muted text-sm">ETB {r.total_amount}</span>
+                  <div key={r.id} className="flex flex-col gap-3 px-5 py-5 hover:bg-brand-bg/60 lg:flex-row lg:items-center">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-sm font-bold text-brand-accent">{room?.room_number || '?'}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-brand-text">{r.customer_name}</div>
+                      <div className="mt-1 text-sm text-brand-muted">Room {room?.room_number || '?'} • In {(r.check_in||'').replace('T',' ').slice(0,16)} • Out {(r.expected_check_out||'').replace('T',' ').slice(0,16)}</div>
                     </div>
-                    <div className="flex items-center gap-4 text-sm text-brand-muted">
-                      <span>In: {(r.check_in||'').replace('T',' ')}</span>
-                      <span>Out: {(r.expected_check_out||'').replace('T',' ')}</span>
-                    </div>
+                    <div className="text-sm font-semibold text-brand-text">ETB {Number(r.total_amount||0).toFixed(2)}</div>
                     <div className="flex gap-2 flex-wrap">
                       <Button size="sm" variant="primary" onClick={()=>checkout(r)}>Checkout</Button>
                       <Button size="sm" variant="secondary" onClick={()=>openExtend(r)}>Extend</Button>
@@ -434,7 +442,7 @@ export function RentalsPage() {
                   </div>
                 )
               })}
-              {!active.length && <div className="p-4 text-brand-muted">No active rentals.</div>}
+              {!filteredActive.length && <div className="p-10 text-center text-sm text-brand-muted">{search ? 'No active guests match your search.' : 'No active rentals.'}</div>}
             </div>
           </Card>
         </div>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { db } from '../lib/db'
-import { SyncBar } from '../components/SyncBar'
+import { useSyncRefresh } from '../lib/useSyncRefresh'
 import { useAuth } from '../context/AuthContext'
 import { useBranch } from '../context/BranchContext'
 import { BranchPicker } from '../components/BranchPicker'
@@ -48,6 +48,7 @@ export function DashboardPage() {
     })
   }
   useEffect(()=>{ load() }, [profile?.id, branchId])
+  useSyncRefresh(load)
   const cards = [
     ['Rooms', stats.rooms],
     ['Occupied', stats.active],
@@ -64,7 +65,6 @@ export function DashboardPage() {
         <PageHeader title="Dashboard" description="Branch overview, occupancy and revenue." />
         <BranchPicker />
       </div>
-      <SyncBar onSynced={load} />
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {cards.map(([k,v]) => (
           <StatCard key={k} label={k} value={v} />

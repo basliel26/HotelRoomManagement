@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Plus, Utensils } from 'lucide-react'
 import { db } from '../lib/db'
-import { SyncBar } from '../components/SyncBar'
+import { useSyncRefresh } from '../lib/useSyncRefresh'
 import { useAuth } from '../context/AuthContext'
 import { useBranch } from '../context/BranchContext'
 import { BranchPicker } from '../components/BranchPicker'
 import { printRentalReceipt } from '../lib/receipt'
-import { Page, PageHeader, Card, Button, Input, Select, Badge, StatCard, Textarea } from '../components/ui'
+import { Page, PageHeader, Card, Button, Input, Select, StatCard, Textarea, Modal } from '../components/ui'
 
 type BreakfastType = { id:string; name:string; price:number; branch_id:string; is_active:number; deleted_at?:string | null }
 type Rental = { id:string; customer_name:string; room_id:string; branch_id:string; status:string; expected_check_out:string }
@@ -27,6 +28,8 @@ export function MealServicePage() {
   const [historyRental, setHistoryRental] = useState('')
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
+  const [typeOpen, setTypeOpen] = useState(false)
+  const [mealOpen, setMealOpen] = useState(false)
 
   async function load() {
     const b = profile?.role === 'admin' ? (branchId || null) : (profile?.branch_id || null)
@@ -46,6 +49,7 @@ export function MealServicePage() {
     setMeals(liveMeals as any[])
   }
   useEffect(()=>{ load() }, [profile?.id, branchId])
+  useSyncRefresh(load)
 
   const rentalById = useMemo(() => new Map(rentals.map(r => [r.id, r] as const)), [rentals])
   const roomById = useMemo(() => new Map(rooms.map(r => [r.id, r] as const)), [rooms])
@@ -83,7 +87,7 @@ export function MealServicePage() {
         is_active: typeForm.is_active,
         deleted_at: null
       })
-      setTypeForm({ ...emptyType }); await load(); setMsg('Breakfast item saved (queued).')
+      setTypeForm({ ...emptyType }); setTypeOpen(false); await load(); setMsg('Breakfast item saved (queued).')
     } catch (err:any) { setError('Save failed: ' + (err?.message || String(err))) }
   }
   async function toggleType(t: BreakfastType) {
@@ -134,6 +138,7 @@ export function MealServicePage() {
         deleted_at: null
       })
       setForm({ ...emptyMeal, service_date: form.service_date }); await load(); setMsg(form.id ? 'Meal updated (queued).' : 'Meal recorded (queued).')
+      setMealOpen(false)
     } catch (err:any) { setError('Save failed: ' + (err?.message || String(err))) }
   }
   function editMeal(m: Meal) {
@@ -142,6 +147,7 @@ export function MealServicePage() {
     const match = types.find(t => t.name === m.item_name)
     if (match) setForm(f => ({ ...f, breakfast_type_id: match.id }))
     else setTypeForm({ ...emptyType, name:m.item_name, price:String(m.item_price || 0), is_active:0 })
+    setMealOpen(true)
   }
   async function removeMeal(m: Meal) {
     clearMessages()
@@ -155,11 +161,14 @@ export function MealServicePage() {
 
   return (
     <Page>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <PageHeader title="Breakfast Service" description="Manage breakfast items, record served meals, and review charges." />
-        <BranchPicker />
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <PageHeader title="Breakfast Service" description="Manage breakfast items and guest meal charges." />
+        <div className="flex flex-wrap items-center gap-3">
+          <BranchPicker />
+          {profile?.role === 'admin' && <Button variant="secondary" onClick={()=>{ setTypeForm({...emptyType}); setTypeOpen(true) }}><Plus className="mr-2 h-4 w-4" />Add menu item</Button>}
+          <Button variant="primary" onClick={()=>{ setForm({...emptyMeal}); setMealOpen(true) }}><Utensils className="mr-2 h-4 w-4" />Record meal</Button>
+        </div>
       </div>
-      <SyncBar onSynced={load} />
       {msg && <div className="card">{msg}</div>}
       {error && <div className="card text-brand-danger">{error}</div>}
 
@@ -173,25 +182,13 @@ export function MealServicePage() {
         <div className="flex flex-col gap-6">
           {profile?.role === 'admin' && (
             <Card>
-              <PageHeader title="Breakfast Menu" />
-              <form onSubmit={saveType} className="grid gap-3">
-                <Input value={typeForm.name} onChange={e=>setTypeForm({...typeForm,name:e.target.value})} placeholder="Item name" required />
-                <Input value={typeForm.price} onChange={e=>setTypeForm({...typeForm,price:e.target.value})} type="number" min="0" placeholder="Price" required />
-                <label className="flex items-center gap-2 text-sm text-brand-muted">
-                  <input type="checkbox" checked={!!typeForm.is_active} onChange={e=>setTypeForm({...typeForm,is_active:e.target.checked ? 1 : 0})} />
-                  Active
-                </label>
-                <div className="flex gap-3">
-                  <Button type="submit" variant="primary">{typeForm.id ? 'Update item' : 'Add item'}</Button>
-                  {typeForm.id && <Button type="button" variant="secondary" onClick={()=>setTypeForm({...emptyType})}>Cancel</Button>}
-                </div>
-              </form>
+              <PageHeader title="Breakfast Menu" description={`${types.length} configured items`} />
               {types.map(t => (
-                <div key={t.id} className="flex items-center justify-between gap-3 border-b border-brand-line pb-3 last:border-0">
-                  <span>{t.name}{!t.is_active && <span className="text-brand-danger ml-2">(inactive)</span>}</span>
+                <div key={t.id} className="flex items-center justify-between gap-3 border-t border-brand-line py-4 first:mt-4">
+                  <span className="font-semibold">{t.name}{!t.is_active && <span className="ml-2 text-xs text-brand-danger">(inactive)</span>}</span>
                   <div className="flex items-center gap-2">
                     <span className="text-brand-muted">ETB {Number(t.price||0).toFixed(2)}</span>
-                    <Button variant="secondary" size="sm" onClick={()=>setTypeForm({ id:t.id, name:t.name, price:String(t.price), is_active:t.is_active })}>Edit</Button>
+                    <Button variant="secondary" size="sm" onClick={()=>{ setTypeForm({ id:t.id, name:t.name, price:String(t.price), is_active:t.is_active }); setTypeOpen(true) }}>Edit</Button>
                     <Button variant={t.is_active ? 'secondary' : 'success'} size="sm" onClick={()=>toggleType(t)}>{t.is_active ? 'Deactivate' : 'Activate'}</Button>
                     <Button variant="danger" size="sm" onClick={()=>removeType(t)}>Remove</Button>
                   </div>
@@ -247,8 +244,25 @@ export function MealServicePage() {
           </Card>
         </div>
 
-        <Card>
-          <PageHeader title={form.id ? 'Edit meal' : 'Serve breakfast'} />
+        <Card className="lg:col-span-1">
+          <PageHeader title="Meal overview" description="Use Record meal to add a new service charge." />
+          <div className="mt-5 rounded-xl border border-brand-line bg-brand-panel2 p-5">
+            <div className="text-sm text-brand-muted">Quick total</div>
+            <div className="mt-2 text-3xl font-bold text-brand-text">ETB {breakfastTotal.toFixed(2)}</div>
+          </div>
+        </Card>
+      </div>
+
+      <Modal open={typeOpen} onClose={()=>{ setTypeOpen(false); setTypeForm({...emptyType}) }} title={typeForm.id ? 'Edit breakfast item' : 'Add breakfast item'} description="The item is available to active guests in this branch." size="sm">
+        <form onSubmit={saveType} className="grid gap-5">
+          <div className="grid gap-2"><label className="text-sm font-medium">Item name</label><Input value={typeForm.name} onChange={e=>setTypeForm({...typeForm,name:e.target.value})} required /></div>
+          <div className="grid gap-2"><label className="text-sm font-medium">Price</label><Input value={typeForm.price} onChange={e=>setTypeForm({...typeForm,price:e.target.value})} type="number" min="0" required /></div>
+          <label className="flex items-center gap-2 text-sm text-brand-muted"><input type="checkbox" checked={!!typeForm.is_active} onChange={e=>setTypeForm({...typeForm,is_active:e.target.checked ? 1 : 0})} />Active</label>
+          <div className="flex justify-end gap-3 border-t border-brand-line pt-5"><Button type="button" variant="secondary" onClick={()=>{ setTypeOpen(false); setTypeForm({...emptyType}) }}>Cancel</Button><Button type="submit" variant="primary">{typeForm.id ? 'Save changes' : 'Create item'}</Button></div>
+        </form>
+      </Modal>
+
+      <Modal open={mealOpen} onClose={()=>{ setMealOpen(false); setForm({...emptyMeal}) }} title={form.id ? 'Edit meal' : 'Record meal'} description="Add or update a breakfast charge for a guest." size="lg">
           <form onSubmit={saveMeal} className="grid gap-4">
             <Select
               value={form.rental_id}
@@ -280,13 +294,12 @@ export function MealServicePage() {
               <option value="room">Room delivery</option>
             </Select>
             <Textarea placeholder="Notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})} />
-            <div className="flex gap-3">
-              <Button type="submit" variant="primary">{form.id ? 'Update meal' : 'Record meal'}</Button>
-              {form.id && <Button type="button" variant="secondary" onClick={()=>setForm({ ...emptyMeal })}>Cancel</Button>}
+            <div className="flex justify-end gap-3 border-t border-brand-line pt-5">
+              <Button type="button" variant="secondary" onClick={()=>{ setMealOpen(false); setForm({...emptyMeal}) }}>Cancel</Button>
+              <Button type="submit" variant="primary">{form.id ? 'Save changes' : 'Record meal'}</Button>
             </div>
           </form>
-        </Card>
-      </div>
+      </Modal>
     </Page>
   )
 }

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
+import { Plus, Search, UserPlus } from 'lucide-react'
 import { db } from '../lib/db'
-import { SyncBar } from '../components/SyncBar'
+import { useSyncRefresh } from '../lib/useSyncRefresh'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
-import { Page, PageHeader, Card, Button, Input, Select, Badge } from '../components/ui'
+import { Page, PageHeader, Card, Button, Input, Select, Badge, Modal } from '../components/ui'
 
 type Profile = { id:string; username:string; full_name:string; role:'admin'|'receptionist'; branch_id:string|null }
 type Branch = { id:string; name:string }
@@ -14,6 +15,8 @@ export function UsersPage() {
   const [branches, setBranches] = useState<Branch[]>([])
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
   const [form, setForm] = useState({ email:'', username:'', full_name:'', role:'receptionist', branch_id:'', password:'' })
 
   async function load() {
@@ -21,6 +24,7 @@ export function UsersPage() {
     setBranches(await db.list('branches') as any[])
   }
   useEffect(()=>{ load() }, [profile?.id])
+  useSyncRefresh(load)
 
   if (profile?.role !== 'admin') return <div className="page px-4 sm:px-6 lg:px-8 space-y-6"><Card>Admin only.</Card></div>
 
@@ -52,6 +56,7 @@ export function UsersPage() {
     const email = data?.email || form.email
     const pwd = form.password
     setForm({ email:'', username:'', full_name:'', role:'receptionist', branch_id:'', password:'' })
+    setOpen(false)
     await load()
     setMsg(`User created. Give credentials: ${email} / ${pwd} (then sync to download profile).`)
   }
@@ -66,14 +71,33 @@ export function UsersPage() {
 
   return (
     <Page>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <PageHeader title="Users" description="Create staff accounts and assign role/branch. Give them the credentials to sign in." />
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <PageHeader title="Users" description="Manage staff accounts and branch access." />
+        <Button onClick={()=>setOpen(true)} variant="primary"><Plus className="mr-2 h-4 w-4" />Add staff member</Button>
       </div>
-      <SyncBar onSynced={load} />
       {msg && <div className="card">{msg}</div>}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card>
-          <PageHeader title="Create user" />
+      <Card className="p-0 overflow-hidden">
+        <div className="flex items-center border-b border-brand-line px-5 py-4">
+          <div className="relative w-full max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
+            <Input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search staff" className="pl-10" />
+          </div>
+          <span className="ml-auto text-xs font-medium text-brand-muted">{users.length} users</span>
+        </div>
+        <div className="divide-y divide-brand-line">
+          {users.filter(u => `${u.full_name} ${u.username} ${u.role}`.toLowerCase().includes(search.toLowerCase())).map(u => (
+            <div key={u.id} className="flex items-center gap-4 px-5 py-5 hover:bg-brand-bg/60">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-brand-accent"><UserPlus className="h-5 w-5" /></div>
+              <div className="min-w-0 flex-1"><div className="font-semibold text-brand-text">{u.full_name || u.username}</div><div className="mt-1 text-sm text-brand-muted">{u.username} • {branches.find(b=>b.id===u.branch_id)?.name || (u.role==='admin' ? 'All branches' : 'No branch')}</div></div>
+              <Badge variant="default">{u.role}</Badge>
+              <Button size="sm" variant="secondary" onClick={()=>edit(u)}>Edit</Button>
+            </div>
+          ))}
+          {!users.filter(u => `${u.full_name} ${u.username} ${u.role}`.toLowerCase().includes(search.toLowerCase())).length && <div className="px-5 py-14 text-center text-sm text-brand-muted">No users match your search.</div>}
+        </div>
+      </Card>
+
+      <Modal open={open} onClose={()=>setOpen(false)} title="Add staff member" description="Create a sign-in account and assign its hotel role." size="lg">
           <form onSubmit={createUser} className="grid gap-4">
             <Input placeholder="Email" type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})} required />
             <Input placeholder="Username" value={form.username} onChange={e=>setForm({...form,username:e.target.value})} required />
@@ -89,26 +113,12 @@ export function UsersPage() {
                 {branches.map(b =><option key={b.id} value={b.id}>{b.name}</option>)}
               </Select>
             )}
-            <Button disabled={busy} variant="primary">{busy ? 'Creating...' : 'Create user'}</Button>
-          </form>
-        </Card>
-        <Card>
-          <PageHeader title="Profiles" description={`(${users.length})`} />
-          {users.map(u => (
-            <div key={u.id} className="flex items-center justify-between gap-3 border-b border-brand-line pb-3 last:border-0">
-              <div>
-                <div className="text-brand-text">{u.full_name || u.username}</div>
-                <div className="text-xs text-brand-muted">{u.username} • {branches.find(b=>b.id===u.branch_id)?.name || (u.role==='admin' ? 'All branches' : 'No branch')}</div>
-              </div>
-              <div className="flex gap-3">
-                <Badge variant="default">{u.role}</Badge>
-                <Button size="sm" onClick={()=>edit(u)}>Edit</Button>
-              </div>
+            <div className="flex justify-end gap-3 border-t border-brand-line pt-5">
+              <Button type="button" variant="secondary" onClick={()=>setOpen(false)}>Cancel</Button>
+              <Button disabled={busy} variant="primary">{busy ? 'Creating...' : 'Create user'}</Button>
             </div>
-          ))}
-          {!users.length && <div className="text-brand-muted">No profiles synced yet.</div>}
-        </Card>
-      </div>
+          </form>
+      </Modal>
     </Page>
   )
 }
