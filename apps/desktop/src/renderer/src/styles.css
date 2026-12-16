@@ -131,22 +131,22 @@ input:focus, select:focus, textarea:focus {
   color: #fda4af;
 }
 
-.settings-panel-enter {
-  animation: settings-panel-enter 220ms ease-out both;
+.tab-panel-enter {
+  animation: tab-panel-enter 220ms ease-out both;
 }
 
-.settings-panel-right {
-  --settings-panel-offset: 18px;
+.tab-panel-right {
+  --tab-panel-offset: 18px;
 }
 
-.settings-panel-left {
-  --settings-panel-offset: -18px;
+.tab-panel-left {
+  --tab-panel-offset: -18px;
 }
 
-@keyframes settings-panel-enter {
+@keyframes tab-panel-enter {
   from {
     opacity: 0;
-    transform: translateX(var(--settings-panel-offset, 18px));
+    transform: translateX(var(--tab-panel-offset, 18px));
   }
   to {
     opacity: 1;
@@ -155,7 +155,7 @@ input:focus, select:focus, textarea:focus {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .settings-panel-enter {
+  .tab-panel-enter {
     animation: none;
   }
 }

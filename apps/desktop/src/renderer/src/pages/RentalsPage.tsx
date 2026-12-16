@@ -8,7 +8,7 @@ import { BranchPicker } from '../components/BranchPicker'
 import { calcTotal, nightsBetween } from '@hrm/domain'
 import { printRentalReceipt } from '../lib/receipt'
 import { idCaptureApi, idScanQueueApi, getIdScanUrl, uploadIdScan, type CapturedIdScan, type IdScanSide } from '../lib/idScans'
-import { Page, PageHeader, Card, Button, Input, Select, Textarea, Dialog, Modal } from '../components/ui'
+import { Page, PageHeader, Card, Button, Input, Select, Textarea, Dialog, Modal, ConfirmDialog } from '../components/ui'
 
 type Room = { id:string; room_number:string; room_type_id:string; branch_id:string }
 type RoomType = { id:string; name:string; base_price:number }
@@ -43,6 +43,7 @@ export function RentalsPage() {
   const [search, setSearch] = useState('')
   const [branches, setBranches] = useState<any[]>([])
   const [msg, setMsg] = useState('')
+  const [cancelTarget, setCancelTarget] = useState<Rental | null>(null)
   const [form, setForm] = useState({ room_id:'', customer_name:'', customer_phone:'', customer_id_number:'', check_in:'', expected_check_out:'', daily_rate:'', payment_method:'cash', notes:'' })
   const [formErrors, setFormErrors] = useState<Record<string,string>>({})
   const [extendFor, setExtendFor] = useState<Rental | null>(null)
@@ -219,12 +220,14 @@ export function RentalsPage() {
       await load(); setMsg('Checked out (queued).')
     } catch (err:any) { setMsg('Checkout failed: ' + (err?.message || String(err))) }
   }
-  async function cancel(r:any) {
-    if (!confirm(`Cancel rental for ${r.customer_name}?`)) return
+  async function confirmCancel() {
+    if (!cancelTarget) return
     try {
-      await db.upsert('rentals', { ...r, status:'cancelled', actual_check_out: new Date().toISOString() })
+      await db.upsert('rentals', { ...cancelTarget, status:'cancelled', actual_check_out: new Date().toISOString() })
       await load(); setMsg('Rental cancelled (queued).')
-    } catch (err:any) { setMsg('Cancel failed: ' + (err?.message || String(err))) }
+    } catch (err:any) {
+      throw new Error('Cancel failed: ' + (err?.message || String(err)))
+    }
   }
   function openExtend(r:any) {
     setExtendFor(r)
@@ -437,7 +440,7 @@ export function RentalsPage() {
                       <Button size="sm" variant="secondary" onClick={()=>openExtend(r)}>Extend</Button>
                       <Button size="sm" variant="secondary" onClick={()=>openScans(r)}>ID scan</Button>
                       <Button size="sm" variant="secondary" onClick={()=>receipt(r)}>Receipt</Button>
-                      <Button size="sm" variant="danger" onClick={()=>cancel(r)}>Cancel</Button>
+                      <Button size="sm" variant="danger" onClick={()=>setCancelTarget(r)}>Cancel</Button>
                     </div>
                   </div>
                 )
@@ -506,6 +509,15 @@ export function RentalsPage() {
           })}
         </Dialog>
       )}
+      <ConfirmDialog
+        open={!!cancelTarget}
+        onClose={()=>setCancelTarget(null)}
+        onConfirm={confirmCancel}
+        title="Cancel reservation?"
+        description={cancelTarget ? `Cancel the reservation for ${cancelTarget.customer_name}? The room will become available again.` : ''}
+        confirmLabel="Cancel reservation"
+        confirmingLabel="Cancelling..."
+      />
     </Page>
   )
 }

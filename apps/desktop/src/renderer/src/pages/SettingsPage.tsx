@@ -1,21 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertCircle, CheckCircle2, Database, Download, FolderOpen, LockKeyhole, Moon, Palette, RefreshCw, Sun, UserRound } from 'lucide-react'
 import { db } from '../lib/db'
 import { supabase, supabaseConfigured } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import { useBranch } from '../context/BranchContext'
 import { downloadCsv, tableToCsv, nowFileStamp } from '../lib/csv'
-import { Page, PageHeader, Card, Button, Input, Select, Badge } from '../components/ui'
+import { Page, PageHeader, Card, Button, Input, Select, Badge, SlidingTabs } from '../components/ui'
 import { useSyncRefresh } from '../lib/useSyncRefresh'
-import { appearanceColors, useTheme } from '../context/ThemeContext'
+import { appearanceBackgrounds, appearanceColors, useTheme } from '../context/ThemeContext'
 
-export function SettingsPage() {
-  const { profile, session, signOut } = useAuth()
+export function SettingsPage({ onRequestSignOut }: { onRequestSignOut: () => void }) {
+  const { profile, session } = useAuth()
   const { branchId, setBranchId, branches } = useBranch()
-  const { theme, setTheme, primaryColor, setPrimaryColor, secondaryColor, setSecondaryColor } = useTheme()
+  const { theme, setTheme, primaryColor, setPrimaryColor, secondaryColor, setSecondaryColor, backgroundPalette, setBackgroundPalette } = useTheme()
   const [activeTab, setActiveTab] = useState<'appearance' | 'account' | 'system'>('appearance')
-  const [slideDirection, setSlideDirection] = useState<'left' | 'right'>('right')
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
   const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
   const [diag, setDiag] = useState({
     adb: false,
@@ -136,12 +134,6 @@ export function SettingsPage() {
     }
   }
 
-  async function handleSignOut() {
-    setMsg('')
-    setErr('')
-    await signOut()
-  }
-
   useEffect(() => {
     setForm({ full_name: profile?.full_name || '', new_password: '', confirm_password: '' })
   }, [profile?.full_name])
@@ -156,24 +148,8 @@ export function SettingsPage() {
     { id: 'account' as const, label: 'Account', icon: <UserRound className="h-4 w-4" /> },
     { id: 'system' as const, label: 'System', icon: <Database className="h-4 w-4" /> }
   ]
-  const activeTabIndex = tabs.findIndex(tab => tab.id === activeTab)
   function selectTab(tabId: typeof activeTab) {
-    const nextIndex = tabs.findIndex(tab => tab.id === tabId)
-    if (nextIndex === activeTabIndex) return
-    setSlideDirection(nextIndex > activeTabIndex ? 'right' : 'left')
     setActiveTab(tabId)
-  }
-  function handleTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
-    let nextIndex = index
-    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length
-    else if (event.key === 'ArrowLeft') nextIndex = (index + tabs.length - 1) % tabs.length
-    else if (event.key === 'Home') nextIndex = 0
-    else if (event.key === 'End') nextIndex = tabs.length - 1
-    else return
-    event.preventDefault()
-    const nextTab = tabs[nextIndex]
-    selectTab(nextTab.id)
-    tabRefs.current[nextIndex]?.focus()
   }
   const statusValue = (ok: boolean, positive = 'Available') => (
     <span className={`inline-flex items-center gap-1.5 font-medium ${ok ? 'text-emerald-700' : 'text-brand-muted'}`}>
@@ -195,46 +171,13 @@ export function SettingsPage() {
         </div>
       )}
 
-      <div>
-        <div role="tablist" aria-label="Settings sections" className="relative mb-5 flex border-b border-brand-line">
-          {tabs.map((tab, index) => (
-            <button
-              key={tab.id}
-              ref={element => { tabRefs.current[index] = element }}
-              type="button"
-              role="tab"
-              id={`settings-tab-${tab.id}`}
-              aria-selected={activeTab === tab.id}
-              aria-controls="settings-panel"
-              tabIndex={activeTab === tab.id ? 0 : -1}
-              onClick={() => selectTab(tab.id)}
-              onKeyDown={event => handleTabKeyDown(event, index)}
-              className={`flex flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 py-3 text-xs font-semibold transition-colors sm:text-sm ${activeTab === tab.id ? 'text-brand-accent' : 'text-brand-muted hover:text-brand-text'}`}
-            >
-              {tab.icon}{tab.label}
-            </button>
-          ))}
-          <span
-            aria-hidden="true"
-            className="absolute bottom-0 left-0 h-0.5 bg-brand-accent transition-transform duration-300 ease-out motion-reduce:transition-none"
-            style={{ width: `${100 / tabs.length}%`, transform: `translateX(${activeTabIndex * 100}%)` }}
-          />
-        </div>
-
-        <div
-          key={activeTab}
-          id="settings-panel"
-          role="tabpanel"
-          aria-labelledby={`settings-tab-${activeTab}`}
-          tabIndex={0}
-          className={`settings-panel-enter settings-panel-${slideDirection} outline-none`}
-        >
+      <SlidingTabs tabs={tabs} activeTab={activeTab} onChange={selectTab} ariaLabel="Settings sections" idPrefix="settings">
         {activeTab === 'appearance' && <Card>
           <div className="mb-5 flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-panel2 text-brand-accent"><Palette className="h-5 w-5" /></div>
-            <div><h2 className="font-semibold">Appearance</h2><p className="text-xs text-brand-muted">Choose your theme and app accent colors. Preferences are saved on this device.</p></div>
+            <div><h2 className="font-semibold">Appearance</h2><p className="text-xs text-brand-muted">Choose your theme, background palette, and accent colors. Preferences are saved on this device.</p></div>
           </div>
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid gap-6 lg:grid-cols-2">
             <div>
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-brand-muted">Theme</h3>
               <div className="grid grid-cols-2 gap-2">
@@ -252,11 +195,36 @@ export function SettingsPage() {
                     {option.icon}{option.label}
                   </button>
                 ))}
+                </div>
+            </div>
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-brand-muted">Background colors</h3>
+              <p className="mb-2 mt-1 text-[11px] text-brand-muted">Paired page and surface colors for light and dark themes.</p>
+              <div className="grid grid-cols-2 gap-2">
+                {appearanceBackgrounds.map(palette => {
+                  const base = theme === 'dark' ? palette.darkBase : palette.lightBase
+                  const surface = theme === 'dark' ? palette.darkSurface : palette.lightSurface
+                  return (
+                    <button
+                      key={palette.value}
+                      type="button"
+                      aria-label={`Background palette: ${palette.label}`}
+                      aria-pressed={backgroundPalette === palette.value}
+                      onClick={() => setBackgroundPalette(palette.value)}
+                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${backgroundPalette === palette.value ? 'border-brand-accent bg-brand-panel2' : 'border-brand-line hover:bg-brand-panel2'}`}
+                    >
+                      <span className="flex h-7 w-9 shrink-0 overflow-hidden rounded-md border border-brand-line" style={{ backgroundColor: base }}>
+                        <span className="m-auto h-4 w-5 rounded-sm border border-black/10" style={{ backgroundColor: surface }} />
+                      </span>
+                      <span className="text-[11px] font-medium text-brand-text">{palette.label}</span>
+                    </button>
+                  )
+                })}
               </div>
             </div>
             {([
-              { label: 'Primary color', value: primaryColor, onChange: setPrimaryColor, description: 'Buttons and main actions' },
-              { label: 'Secondary color', value: secondaryColor, onChange: setSecondaryColor, description: 'Selected navigation accent' }
+              { label: 'Primary accent', value: primaryColor, onChange: setPrimaryColor, description: 'Buttons and main actions' },
+              { label: 'Secondary accent', value: secondaryColor, onChange: setSecondaryColor, description: 'Selected navigation accent' }
             ] as const).map(group => (
               <div key={group.label}>
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-brand-muted">{group.label}</h3>
@@ -353,12 +321,11 @@ export function SettingsPage() {
           <div className="flex flex-wrap gap-2">
             <Button onClick={exportData} disabled={exporting} variant="secondary"><Download className="mr-2 h-3.5 w-3.5" />{exporting ? 'Preparing export' : 'Export data (CSV)'}</Button>
             <Button onClick={openDataFolder} variant="secondary"><FolderOpen className="mr-2 h-3.5 w-3.5" />Open data folder</Button>
-            <Button onClick={handleSignOut} variant="danger">Sign out</Button>
+            <Button onClick={onRequestSignOut} variant="danger">Sign out</Button>
           </div>
         </Card>
         </div>}
-        </div>
-      </div>
+      </SlidingTabs>
     </Page>
   )
 }

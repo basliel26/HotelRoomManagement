@@ -5,10 +5,15 @@ import { useAuth } from '../context/AuthContext'
 import { useBranch } from '../context/BranchContext'
 import { BranchPicker } from '../components/BranchPicker'
 import { useSyncRefresh } from '../lib/useSyncRefresh'
-import { Page, PageHeader, Card, Button, Input, Select, Modal } from '../components/ui'
+import { Page, PageHeader, Card, Button, Input, Select, Modal, ConfirmDialog, SlidingTabs } from '../components/ui'
 
 type RoomType = { id:string; name:string; base_price:number; branch_id:string }
 type Room = { id:string; room_number:string; room_type_id:string; branch_id:string; floor:string; notes:string }
+type DeleteTarget = { kind:'room'; item:Room } | { kind:'type'; item:RoomType }
+const roomTabs = [
+  { id:'rooms', label:'Rooms', icon:<Building2 className="h-4 w-4" /> },
+  { id:'types', label:'Room types', icon:<Tags className="h-4 w-4" /> }
+] as const
 
 export function RoomsPage() {
   const { profile } = useAuth()
@@ -27,6 +32,7 @@ export function RoomsPage() {
   const [roomTypeId, setRoomTypeId] = useState('')
   const [floor, setFloor] = useState('')
   const [msg, setMsg] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const isAdmin = profile?.role === 'admin'
   const activeBranchId = isAdmin ? (branchId || '') : (profile?.branch_id || '')
 
@@ -92,19 +98,18 @@ export function RoomsPage() {
     } catch (error:any) { setMsg(error?.message || String(error)) }
   }
 
-  async function removeType(type: RoomType) {
-    if (rooms.some(room => room.room_type_id === type.id)) return setMsg('Cannot delete a room type used by rooms.')
-    if (!confirm(`Delete room type "${type.name}"?`)) return
-    await db.remove('room_types', type.id)
-    await load()
-    setMsg('Room type deleted.')
-  }
-
-  async function removeRoom(room: Room) {
-    const rentals = await db.list('rentals', room.branch_id) as any[]
-    if (rentals.some((rental:any) => rental.room_id === room.id && rental.status === 'active')) return setMsg('Cannot delete a room with an active rental.')
-    if (!confirm(`Delete room ${room.room_number}?`)) return
-    await db.remove('rooms', room.id)
+  async function confirmDelete() {
+    if (!deleteTarget) return
+    if (deleteTarget.kind === 'type') {
+      if (rooms.some(room => room.room_type_id === deleteTarget.item.id)) throw new Error('Cannot delete a room type that is used by rooms.')
+      await db.remove('room_types', deleteTarget.item.id)
+      await load()
+      setMsg('Room type deleted.')
+      return
+    }
+    const rentals = await db.list('rentals', deleteTarget.item.branch_id) as any[]
+    if (rentals.some((rental:any) => rental.room_id === deleteTarget.item.id && rental.status === 'active')) throw new Error('Cannot delete a room with an active rental.')
+    await db.remove('rooms', deleteTarget.item.id)
     await load()
     setMsg('Room deleted.')
   }
@@ -133,48 +138,46 @@ export function RoomsPage() {
       </div>
       {msg && <div className="rounded-xl border border-brand-line bg-white px-4 py-3 text-sm text-brand-muted shadow-sm">{msg}</div>}
 
-      <Card className="p-0 overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-brand-line px-5 py-4 sm:flex-row sm:items-center">
-          <div className="flex rounded-lg bg-brand-panel2 p-1">
-            <button type="button" onClick={()=>setView('rooms')} className={`rounded-md px-4 py-2 text-sm font-semibold ${view === 'rooms' ? 'bg-white text-brand-accent shadow-sm' : 'text-brand-muted'}`}>Rooms</button>
-            <button type="button" onClick={()=>setView('types')} className={`rounded-md px-4 py-2 text-sm font-semibold ${view === 'types' ? 'bg-white text-brand-accent shadow-sm' : 'text-brand-muted'}`}>Room types</button>
+      <SlidingTabs tabs={roomTabs} activeTab={view} onChange={setView} ariaLabel="Room inventory sections" idPrefix="rooms">
+        <Card className="p-0 overflow-hidden">
+          <div className="border-b border-brand-line px-5 py-4">
+            <div className="relative w-full max-w-md">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
+              <Input value={search} onChange={event=>setSearch(event.target.value)} placeholder={view === 'rooms' ? 'Search rooms' : 'Search room types'} className="pl-10" />
+            </div>
           </div>
-          <div className="relative w-full max-w-md sm:ml-auto">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
-            <Input value={search} onChange={event=>setSearch(event.target.value)} placeholder={view === 'rooms' ? 'Search rooms' : 'Search room types'} className="pl-10" />
-          </div>
-        </div>
 
-        {view === 'rooms' ? (
-          <div className="divide-y divide-brand-line">
-            {filteredRooms.map(room => {
-              const type = types.find(item => item.id === room.room_type_id)
-              return (
-                <div key={room.id} className="flex items-center gap-4 px-5 py-5 hover:bg-brand-bg/60">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-brand-accent"><Building2 className="h-5 w-5" /></div>
-                  <div className="min-w-0 flex-1">
-                    <div className="font-semibold text-brand-text">Room {room.room_number}</div>
-                    <div className="mt-1 text-sm text-brand-muted">{type?.name || 'Unassigned type'}{room.floor ? ` • Floor ${room.floor}` : ''}</div>
+          {view === 'rooms' ? (
+            <div className="divide-y divide-brand-line">
+              {filteredRooms.map(room => {
+                const type = types.find(item => item.id === room.room_type_id)
+                return (
+                  <div key={room.id} className="flex items-center gap-4 px-5 py-5 hover:bg-brand-bg/60">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-brand-accent"><Building2 className="h-5 w-5" /></div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-brand-text">Room {room.room_number}</div>
+                      <div className="mt-1 text-sm text-brand-muted">{type?.name || 'Unassigned type'}{room.floor ? ` • Floor ${room.floor}` : ''}</div>
+                    </div>
+                    {isAdmin && <div className="flex gap-2"><Button variant="secondary" size="sm" onClick={()=>openRoom(room)}>Edit</Button><Button variant="danger" size="sm" onClick={()=>setDeleteTarget({ kind:'room', item:room })}>Delete</Button></div>}
                   </div>
-                  {isAdmin && <div className="flex gap-2"><Button variant="secondary" size="sm" onClick={()=>openRoom(room)}>Edit</Button><Button variant="danger" size="sm" onClick={()=>removeRoom(room)}>Delete</Button></div>}
+                )
+              })}
+              {!filteredRooms.length && <div className="px-5 py-14 text-center text-sm text-brand-muted">{search ? 'No rooms match your search.' : 'No rooms yet.'}</div>}
+            </div>
+          ) : (
+            <div className="divide-y divide-brand-line">
+              {filteredTypes.map(type => (
+                <div key={type.id} className="flex items-center gap-4 px-5 py-5 hover:bg-brand-bg/60">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-brand-accent"><Tags className="h-5 w-5" /></div>
+                  <div className="min-w-0 flex-1"><div className="font-semibold text-brand-text">{type.name}</div><div className="mt-1 text-sm text-brand-muted">Base rate ETB {Number(type.base_price).toFixed(2)}</div></div>
+                  {isAdmin && <div className="flex gap-2"><Button variant="secondary" size="sm" onClick={()=>openType(type)}>Edit</Button><Button variant="danger" size="sm" onClick={()=>setDeleteTarget({ kind:'type', item:type })}>Delete</Button></div>}
                 </div>
-              )
-            })}
-            {!filteredRooms.length && <div className="px-5 py-14 text-center text-sm text-brand-muted">{search ? 'No rooms match your search.' : 'No rooms yet.'}</div>}
-          </div>
-        ) : (
-          <div className="divide-y divide-brand-line">
-            {filteredTypes.map(type => (
-              <div key={type.id} className="flex items-center gap-4 px-5 py-5 hover:bg-brand-bg/60">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-brand-accent"><Tags className="h-5 w-5" /></div>
-                <div className="min-w-0 flex-1"><div className="font-semibold text-brand-text">{type.name}</div><div className="mt-1 text-sm text-brand-muted">Base rate ETB {Number(type.base_price).toFixed(2)}</div></div>
-                {isAdmin && <div className="flex gap-2"><Button variant="secondary" size="sm" onClick={()=>openType(type)}>Edit</Button><Button variant="danger" size="sm" onClick={()=>removeType(type)}>Delete</Button></div>}
-              </div>
-            ))}
-            {!filteredTypes.length && <div className="px-5 py-14 text-center text-sm text-brand-muted">{search ? 'No room types match your search.' : 'No room types yet.'}</div>}
-          </div>
-        )}
-      </Card>
+              ))}
+              {!filteredTypes.length && <div className="px-5 py-14 text-center text-sm text-brand-muted">{search ? 'No room types match your search.' : 'No room types yet.'}</div>}
+            </div>
+          )}
+        </Card>
+      </SlidingTabs>
 
       <Modal open={typeOpen} onClose={()=>{ setTypeOpen(false); clearType() }} title={editingTypeId ? 'Edit room type' : 'Add room type'} description="Used as a base for room inventory and daily rates." size="sm">
         <form onSubmit={saveType} className="grid gap-5">
@@ -192,6 +195,19 @@ export function RoomsPage() {
           <div className="flex justify-end gap-3 border-t border-brand-line pt-5"><Button type="button" variant="secondary" onClick={()=>{ setRoomOpen(false); clearRoom() }}>Cancel</Button><Button type="submit" variant="primary">{editingRoomId ? 'Save changes' : 'Create room'}</Button></div>
         </form>
       </Modal>
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onClose={()=>setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+        title={deleteTarget?.kind === 'type' ? 'Delete room type?' : 'Delete room?'}
+        description={deleteTarget?.kind === 'type'
+          ? `Delete room type "${deleteTarget.item.name}"? This action cannot be undone.`
+          : deleteTarget?.kind === 'room'
+            ? `Delete room ${deleteTarget.item.room_number}? This action cannot be undone.`
+            : ''}
+        confirmLabel="Delete"
+        confirmingLabel="Deleting..."
+      />
     </Page>
   )
 }

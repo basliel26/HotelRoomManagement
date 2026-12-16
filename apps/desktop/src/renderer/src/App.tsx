@@ -19,13 +19,14 @@ import { SettingsPage } from './pages/SettingsPage'
 import { BranchesPage } from './pages/BranchesPage'
 import { UsersPage } from './pages/UsersPage'
 import { LoginPage } from './pages/LoginPage'
-import { Button } from './components/ui'
+import { Button, ConfirmDialog } from './components/ui'
 import { useAuth } from './context/AuthContext'
 import { SyncBar } from './components/SyncBar'
 
 export function App() {
   const { session, profile, loading, signOut } = useAuth()
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [signOutOpen, setSignOutOpen] = useState(false)
   const location = useLocation()
   if (loading) return <div className="flex min-h-screen items-center justify-center text-brand-muted">Loading…</div>
   if (!session) return <LoginPage />
@@ -107,7 +108,7 @@ export function App() {
             </div>
           </div>
           <SyncBar />
-          <Button variant="danger" size="sm" onClick={signOut}>Sign out</Button>
+          <Button variant="danger" size="sm" onClick={()=>setSignOutOpen(true)}>Sign out</Button>
         </div>
       </header>
 
@@ -138,7 +139,7 @@ export function App() {
         </nav>
         <div className="absolute bottom-0 left-0 right-0 border-t border-white/10 bg-brand-dark p-4">
           <div className="mb-3 px-2 text-xs text-emerald-100/50">Offline-first • v0.1</div>
-          <Button variant="secondary" onClick={signOut} className="w-full border-white/10 bg-white/10 text-white hover:bg-white/15">
+          <Button variant="secondary" onClick={()=>setSignOutOpen(true)} className="w-full border-white/10 bg-white/10 text-white hover:bg-white/15">
             Sign out
           </Button>
         </div>
@@ -153,24 +154,43 @@ export function App() {
           <Route path="/breakfast" element={<MealServicePage />} />
           <Route path="/branches" element={<BranchesPage />} />
           <Route path="/users" element={<UsersPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings" element={<SettingsPage onRequestSignOut={()=>setSignOutOpen(true)} />} />
         </Routes>
       </main>
+      <ConfirmDialog
+        open={signOutOpen}
+        onClose={()=>setSignOutOpen(false)}
+        onConfirm={signOut}
+        title="Sign out?"
+        description="You will need to sign in again to continue."
+        confirmLabel="Sign out"
+        confirmingLabel="Signing out..."
+      />
     </div>
   )
 }
 
-function MissingProfile({ onSignOut, email }: { onSignOut: () => void; email: string }) {
+function MissingProfile({ onSignOut, email }: { onSignOut: () => Promise<void>; email: string }) {
+  const [signOutOpen, setSignOutOpen] = useState(false)
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <div className="card max-w-sm">
         <h2 className="text-lg font-bold text-brand-text mb-2">Profile not found</h2>
         <p className="text-sm text-brand-muted mb-4">Signed in as {email}, but no row exists in <code className="text-brand-accent">public.profiles</code>.</p>
         <p className="text-sm text-brand-muted mb-4">Run the profile INSERT in Supabase SQL Editor, then sign in again.</p>
-        <Button onClick={onSignOut} variant="primary" className="w-full">
+        <Button onClick={()=>setSignOutOpen(true)} variant="primary" className="w-full">
           Sign out
         </Button>
       </div>
+      <ConfirmDialog
+        open={signOutOpen}
+        onClose={()=>setSignOutOpen(false)}
+        onConfirm={onSignOut}
+        title="Sign out?"
+        description="You will need to sign in again to continue."
+        confirmLabel="Sign out"
+        confirmingLabel="Signing out..."
+      />
     </div>
   )
 }

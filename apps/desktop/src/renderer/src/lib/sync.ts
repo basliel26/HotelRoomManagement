@@ -42,6 +42,23 @@ export async function runSync() {
       const payload = JSON.parse(item.payload)
       const clean: any = { ...payload }
       if (clean.deleted_at === undefined) clean.deleted_at = null
+      if (item.table_name === 'profiles') {
+        const { data: remoteProfile, error: profileError } = await supabase
+          .from('profiles')
+          .select('deleted_at')
+          .eq('id', item.record_id)
+          .maybeSingle()
+        if (profileError) {
+          await syncApi.markError(item.id)
+          errors.push(`profiles status: ${profileError.message}`)
+          continue
+        }
+        if (remoteProfile?.deleted_at) {
+          await syncApi.markSynced([item.id])
+          pushed++
+          continue
+        }
+      }
       if (item.op === 'delete') {
         // soft-delete remotely by tombstone when supported; fall back to hard delete
         const { error } = await supabase.from(item.table_name).upsert({ id: item.record_id, deleted_at: payload.deleted_at || new Date().toISOString(), updated_at: payload.updated_at || new Date().toISOString() }, { onConflict: 'id' })

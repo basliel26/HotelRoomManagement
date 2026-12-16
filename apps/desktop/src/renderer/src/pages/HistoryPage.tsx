@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { BarChart3, CreditCard, History, Plus } from 'lucide-react'
 import { db } from '../lib/db'
 import { useSyncRefresh } from '../lib/useSyncRefresh'
 import { useAuth } from '../context/AuthContext'
@@ -7,10 +7,15 @@ import { useBranch } from '../context/BranchContext'
 import { BranchPicker } from '../components/BranchPicker'
 import { printRentalReceipt } from '../lib/receipt'
 import { buildEffectivePayments, inDateRange, summarizeRevenue } from '../lib/revenue'
-import { Page, PageHeader, Card, Button, Input, Select, Badge, StatCard, Modal } from '../components/ui'
+import { Page, PageHeader, Card, Button, Input, Select, Badge, StatCard, Modal, SlidingTabs } from '../components/ui'
 
 type Rental = any
 type Payment = any
+const historyTabs = [
+  { id:'rentals', label:'Rentals', icon:<History className="h-4 w-4" /> },
+  { id:'payments', label:'Payments', icon:<CreditCard className="h-4 w-4" /> },
+  { id:'revenue', label:'Revenue', icon:<BarChart3 className="h-4 w-4" /> }
+] as const
 
 function newId() {
   return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -42,6 +47,7 @@ export function HistoryPage() {
   const [branches, setBranches] = useState<any[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
   const [mealServices, setMealServices] = useState<any[]>([])
+  const [activeTab, setActiveTab] = useState<'rentals'|'payments'|'revenue'>('rentals')
   const [status, setStatus] = useState('all')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
@@ -176,14 +182,79 @@ export function HistoryPage() {
         </div>
       </Card>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <StatCard label="Total revenue" value={'ETB ' + revenue.total.toFixed(2)} />
-        <StatCard label="Room payments" value={'ETB ' + roomTotal.toFixed(2)} />
-        <StatCard label="Meal revenue" value={'ETB ' + mealTotal.toFixed(2)} />
-        <StatCard label="Check-in payments" value={'ETB ' + checkInTotal.toFixed(2)} />
-        <StatCard label="Extensions" value={'ETB ' + (extensionTotal + topUpTotal).toFixed(2)} />
-        <StatCard label="Cash / Transfer" value={'ETB ' + cash.toFixed(2) + ' / ' + transfer.toFixed(2)} />
-      </div>
+      <SlidingTabs tabs={historyTabs} activeTab={activeTab} onChange={setActiveTab} ariaLabel="History sections" idPrefix="history">
+        {activeTab === 'revenue' && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <StatCard label="Total revenue" value={'ETB ' + revenue.total.toFixed(2)} />
+            <StatCard label="Room payments" value={'ETB ' + roomTotal.toFixed(2)} />
+            <StatCard label="Meal revenue" value={'ETB ' + mealTotal.toFixed(2)} />
+            <StatCard label="Check-in payments" value={'ETB ' + checkInTotal.toFixed(2)} />
+            <StatCard label="Extensions" value={'ETB ' + (extensionTotal + topUpTotal).toFixed(2)} />
+            <StatCard label="Cash / Transfer" value={'ETB ' + cash.toFixed(2) + ' / ' + transfer.toFixed(2)} />
+          </div>
+        )}
+
+        {activeTab === 'rentals' && (
+          <Card>
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <PageHeader title="Rentals" description={`(${filtered.length})`} />
+              <Button variant="secondary" onClick={exportRentals}>Export rentals CSV</Button>
+            </div>
+            <div className="divide-y divide-brand-line">
+              {filtered.map((r:any)=> {
+                const room = roomById.get(r.room_id)
+                return (
+                  <div key={r.id} className="flex flex-col gap-2 p-3 last:border-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-brand-text">{r.customer_name}</span>
+                      <span className="text-brand-muted">Room {room?.room_number || '?'}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4 text-sm text-brand-muted">
+                      <span>In: {(r.check_in||'').replace('T',' ')}</span>
+                      <span>Out: {(r.actual_check_out||r.expected_check_out||'').replace('T',' ')}</span>
+                      <span>ETB {Number(r.total_amount||0).toFixed(2)}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <Badge variant={r.status==='cancelled' ? 'danger' : r.status==='active' ? 'success' : 'default'}>{r.status}</Badge>
+                      <Button size="sm" onClick={()=>receipt(r)}>Receipt</Button>
+                    </div>
+                  </div>
+                )
+              })}
+              {!filtered.length && <div className="p-3 text-brand-muted">No rentals found.</div>}
+            </div>
+          </Card>
+        )}
+
+        {activeTab === 'payments' && (
+          <Card>
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <PageHeader title="Payment & extension ledger" description={`(${ledger.length})`} />
+              <Button variant="secondary" onClick={exportPayments}>Export payments CSV</Button>
+            </div>
+            <div className="divide-y divide-brand-line">
+              {ledger.map((p:Payment)=> {
+                const rental = rentalById.get(p.rental_id)
+                return (
+                  <div key={p.id} className="flex flex-col gap-2 p-3 last:border-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-brand-muted text-sm">{String(p.paid_at||'').replace('T',' ').slice(0,16)}</span>
+                      <span className="text-brand-text">{rental?.customer_name || label(p.rental_id)}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4 text-sm text-brand-muted">
+                      <span>{p.payment_type}</span>
+                      <span>{p.payment_method}</span>
+                      <span>ETB {Number(p.amount||0).toFixed(2)}</span>
+                    </div>
+                    <span className="text-brand-muted text-sm">{p.note || '-'}</span>
+                  </div>
+                )
+              })}
+              {!ledger.length && <div className="p-3 text-brand-muted">No payments found.</div>}
+            </div>
+          </Card>
+        )}
+      </SlidingTabs>
 
       <Modal open={paymentOpen} onClose={()=>setPaymentOpen(false)} title="Record payment" description="Add an additional payment to a guest ledger." size="lg">
         <form onSubmit={recordPayment} className="grid gap-4">
@@ -228,59 +299,6 @@ export function HistoryPage() {
         </form>
         {paymentError && <div className="mt-3 text-xs text-brand-danger">{paymentError}</div>}
       </Modal>
-
-      <Card>
-        <div className="flex items-center justify-between mb-3">
-          <PageHeader title="Rentals" description={`(${filtered.length})`} />
-        </div>
-        <div className="divide-y divide-brand-line">
-          {filtered.map((r:any)=> {
-            const room = roomById.get(r.room_id)
-            return (
-              <div key={r.id} className="flex flex-col gap-2 p-3 last:border-0">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-brand-text">{r.customer_name}</span>
-                  <span className="text-brand-muted">Room {room?.room_number || '?'}</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-4 text-sm text-brand-muted">
-                  <span>In: {(r.check_in||'').replace('T',' ')}</span>
-                  <span>Out: {(r.actual_check_out||r.expected_check_out||'').replace('T',' ')}</span>
-                  <span>ETB {Number(r.total_amount||0).toFixed(2)}</span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <Badge variant={r.status==='cancelled' ? 'danger' : r.status==='active' ? 'success' : 'default'}>{r.status}</Badge>
-                  <Button size="sm" onClick={()=>receipt(r)}>Receipt</Button>
-                </div>
-              </div>
-            )
-          })}
-          {!filtered.length && <div className="p-3 text-brand-muted">No rentals found.</div>}
-        </div>
-      </Card>
-
-      <Card>
-        <PageHeader title="Payment & extension ledger" description={`(${ledger.length})`} />
-        <div className="divide-y divide-brand-line">
-          {ledger.map((p:Payment)=> {
-            const rental = rentalById.get(p.rental_id)
-            return (
-              <div key={p.id} className="flex flex-col gap-2 p-3 last:border-0">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-brand-muted text-sm">{String(p.paid_at||'').replace('T',' ').slice(0,16)}</span>
-                  <span className="text-brand-text">{rental?.customer_name || label(p.rental_id)}</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-4 text-sm text-brand-muted">
-                  <span>{p.payment_type}</span>
-                  <span>{p.payment_method}</span>
-                  <span>ETB {Number(p.amount||0).toFixed(2)}</span>
-                </div>
-                <span className="text-brand-muted text-sm">{p.note || '-'}</span>
-              </div>
-            )
-          })}
-          {!ledger.length && <div className="p-3 text-brand-muted">No payments found.</div>}
-        </div>
-      </Card>
     </Page>
   )
 }

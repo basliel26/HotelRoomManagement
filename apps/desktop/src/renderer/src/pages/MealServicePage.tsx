@@ -1,16 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Utensils } from 'lucide-react'
+import { BarChart3, Coffee, History as HistoryIcon, ListChecks, Plus, Utensils } from 'lucide-react'
 import { db } from '../lib/db'
 import { useSyncRefresh } from '../lib/useSyncRefresh'
 import { useAuth } from '../context/AuthContext'
 import { useBranch } from '../context/BranchContext'
 import { BranchPicker } from '../components/BranchPicker'
 import { printRentalReceipt } from '../lib/receipt'
-import { Page, PageHeader, Card, Button, Input, Select, StatCard, Textarea, Modal } from '../components/ui'
+import { Page, PageHeader, Card, Button, Input, Select, StatCard, Textarea, Modal, ConfirmDialog, SlidingTabs } from '../components/ui'
 
 type BreakfastType = { id:string; name:string; price:number; branch_id:string; is_active:number; deleted_at?:string | null }
 type Rental = { id:string; customer_name:string; room_id:string; branch_id:string; status:string; expected_check_out:string }
 type Meal = { id:string; rental_id:string; service_date:string; item_name:string; item_price:number; delivery_method:string; notes:string; deleted_at?:string | null }
+const mealTabs = [
+  { id:'today', label:'Today', icon:<Coffee className="h-4 w-4" /> },
+  { id:'menu', label:'Menu', icon:<ListChecks className="h-4 w-4" /> },
+  { id:'history', label:'History', icon:<HistoryIcon className="h-4 w-4" /> },
+  { id:'overview', label:'Overview', icon:<BarChart3 className="h-4 w-4" /> }
+] as const
+type DeleteTarget = { kind:'type'; item:BreakfastType } | { kind:'meal'; item:Meal }
 
 const emptyType = { id:'', name:'', price:'150', is_active:1 }
 const emptyMeal = { id:'', rental_id:'', breakfast_type_id:'', service_date:new Date().toISOString().slice(0,10), delivery_method:'restaurant', notes:'' }
@@ -26,10 +33,12 @@ export function MealServicePage() {
   const [typeForm, setTypeForm] = useState({ ...emptyType })
   const [form, setForm] = useState({ ...emptyMeal })
   const [historyRental, setHistoryRental] = useState('')
+  const [activeTab, setActiveTab] = useState<'today'|'menu'|'history'|'overview'>('today')
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
   const [typeOpen, setTypeOpen] = useState(false)
   const [mealOpen, setMealOpen] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
 
   async function load() {
     const b = profile?.role === 'admin' ? (branchId || null) : (profile?.branch_id || null)
@@ -59,6 +68,7 @@ export function MealServicePage() {
     .filter(m => !historyRental || m.rental_id === historyRental)
     .sort((a,b)=>String(b.service_date||'').localeCompare(String(a.service_date||'')))
   const breakfastTotal = meals.reduce((s,m)=>s+Number(m.item_price||0),0)
+  const visibleTabs = mealTabs.filter(tab => tab.id !== 'menu' || profile?.role === 'admin')
 
   function clearMessages() { setMsg(''); setError('') }
   function branchForMutation() {
@@ -98,15 +108,18 @@ export function MealServicePage() {
       await load(); setMsg(t.is_active ? 'Item deactivated (queued).' : 'Item activated (queued).')
     } catch (err:any) { setError('Update failed: ' + (err?.message || String(err))) }
   }
-  async function removeType(t: BreakfastType) {
-    clearMessages()
-    if (profile?.role !== 'admin') return setError('Admin only.')
-    if (!confirm(`Remove "${t.name}" from the breakfast menu?`)) return
-    try {
-      await db.remove('breakfast_types', t.id)
-      if (typeForm.id === t.id) setTypeForm({ ...emptyType })
+  async function confirmDelete() {
+    if (!deleteTarget) return
+    if (deleteTarget.kind === 'type') {
+      if (profile?.role !== 'admin') throw new Error('Admin only.')
+      await db.remove('breakfast_types', deleteTarget.item.id)
+      if (typeForm.id === deleteTarget.item.id) setTypeForm({ ...emptyType })
       await load(); setMsg('Breakfast item removed (queued).')
-    } catch (err:any) { setError('Remove failed: ' + (err?.message || String(err))) }
+      return
+    }
+    await db.remove('meal_services', deleteTarget.item.id)
+    if (form.id === deleteTarget.item.id) setForm({ ...emptyMeal })
+    await load(); setMsg('Meal removed (queued).')
   }
 
   async function saveMeal(e: React.FormEvent) {
@@ -149,73 +162,66 @@ export function MealServicePage() {
     else setTypeForm({ ...emptyType, name:m.item_name, price:String(m.item_price || 0), is_active:0 })
     setMealOpen(true)
   }
-  async function removeMeal(m: Meal) {
-    clearMessages()
-    if (!confirm('Remove this meal record?')) return
-    try {
-      await db.remove('meal_services', m.id)
-      if (form.id === m.id) setForm({ ...emptyMeal })
-      await load(); setMsg('Meal removed (queued).')
-    } catch (err:any) { setError('Remove failed: ' + (err?.message || String(err))) }
-  }
-
   return (
     <Page>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <PageHeader title="Breakfast Service" description="Manage breakfast items and guest meal charges." />
         <div className="flex flex-wrap items-center gap-3">
           <BranchPicker />
-          {profile?.role === 'admin' && <Button variant="secondary" onClick={()=>{ setTypeForm({...emptyType}); setTypeOpen(true) }}><Plus className="mr-2 h-4 w-4" />Add menu item</Button>}
+          {profile?.role === 'admin' && activeTab === 'menu' && <Button variant="secondary" onClick={()=>{ setTypeForm({...emptyType}); setTypeOpen(true) }}><Plus className="mr-2 h-4 w-4" />Add menu item</Button>}
           <Button variant="primary" onClick={()=>{ setForm({...emptyMeal}); setMealOpen(true) }}><Utensils className="mr-2 h-4 w-4" />Record meal</Button>
         </div>
       </div>
       {msg && <div className="card">{msg}</div>}
       {error && <div className="card text-brand-danger">{error}</div>}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard label="Meals today" value={String(todayMeals.length)} />
-        <StatCard label="Meal records" value={String(meals.length)} />
-        <StatCard label="Breakfast charges" value={'ETB ' + breakfastTotal.toFixed(2)} />
-      </div>
+      <SlidingTabs tabs={visibleTabs} activeTab={activeTab} onChange={setActiveTab} ariaLabel="Breakfast sections" idPrefix="breakfast">
+        {activeTab === 'today' && (
+          <Card>
+            <PageHeader title="Today's services" description={`${todayMeals.length} meals recorded today`} />
+            <div className="mt-4 divide-y divide-brand-line">
+              {todayMeals.map(m => {
+                const rental = rentalById.get(m.rental_id)
+                const room = roomById.get(rental?.room_id)
+                return (
+                  <div key={m.id} className="flex items-center justify-between gap-3 py-3">
+                    <span>{rental?.customer_name || 'Rental'} • Room {room?.room_number || '?'}</span>
+                    <span className="text-brand-muted">{m.item_name} • ETB {Number(m.item_price||0).toFixed(2)}</span>
+                  </div>
+                )
+              })}
+              {!todayMeals.length && <div className="p-3 text-brand-muted">No meals recorded today.</div>}
+            </div>
+          </Card>
+        )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="flex flex-col gap-6">
-          {profile?.role === 'admin' && (
-            <Card>
-              <PageHeader title="Breakfast Menu" description={`${types.length} configured items`} />
+        {activeTab === 'menu' && profile?.role === 'admin' && (
+          <Card>
+            <PageHeader title="Breakfast Menu" description={`${types.length} configured items`} />
+            <div className="mt-4 divide-y divide-brand-line">
               {types.map(t => (
-                <div key={t.id} className="flex items-center justify-between gap-3 border-t border-brand-line py-4 first:mt-4">
-                  <span className="font-semibold">{t.name}{!t.is_active && <span className="ml-2 text-xs text-brand-danger">(inactive)</span>}</span>
+                <div key={t.id} className="flex items-center justify-between gap-3 py-4">
+                  <div>
+                    <span className="font-semibold">{t.name}</span>
+                    {!t.is_active && <span className="ml-2 text-xs text-brand-danger">(inactive)</span>}
+                    <div className="mt-1 text-sm text-brand-muted">ETB {Number(t.price||0).toFixed(2)}</div>
+                  </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-brand-muted">ETB {Number(t.price||0).toFixed(2)}</span>
                     <Button variant="secondary" size="sm" onClick={()=>{ setTypeForm({ id:t.id, name:t.name, price:String(t.price), is_active:t.is_active }); setTypeOpen(true) }}>Edit</Button>
                     <Button variant={t.is_active ? 'secondary' : 'success'} size="sm" onClick={()=>toggleType(t)}>{t.is_active ? 'Deactivate' : 'Activate'}</Button>
-                    <Button variant="danger" size="sm" onClick={()=>removeType(t)}>Remove</Button>
+                    <Button variant="danger" size="sm" onClick={()=>{ clearMessages(); setDeleteTarget({ kind:'type', item:t }) }}>Remove</Button>
                   </div>
                 </div>
               ))}
-              {!types.length && <div className="text-brand-muted">No breakfast items yet.</div>}
-            </Card>
-          )}
-
-          <Card>
-            <PageHeader title="Today's services" />
-            {todayMeals.map(m => {
-              const rental = rentalById.get(m.rental_id)
-              const room = roomById.get(rental?.room_id)
-              return (
-                <div key={m.id} className="flex items-center justify-between gap-3 border-b border-brand-line pb-2 last:border-0">
-                  <span>{rental?.customer_name || 'Rental'} • Room {room?.room_number || '?'}</span>
-                  <span className="text-brand-muted">{m.item_name} • ETB {Number(m.item_price||0).toFixed(2)}</span>
-                </div>
-              )
-            })}
-            {!todayMeals.length && <div className="p-3 text-brand-muted">No meals recorded today.</div>}
+              {!types.length && <div className="py-3 text-brand-muted">No breakfast items yet.</div>}
+            </div>
           </Card>
+        )}
 
+        {activeTab === 'history' && (
           <Card>
-            <PageHeader title="Meal history" />
-            <Select value={historyRental} onChange={e=>setHistoryRental(e.target.value)} className="mb-4 w-fit max-w-xs">
+            <PageHeader title="Meal history" description={`${historyMeals.length} meal records`} />
+            <Select value={historyRental} onChange={e=>setHistoryRental(e.target.value)} className="mb-4 mt-4 w-fit max-w-xs">
               <option value="">All rentals</option>
               {rentals.map(r => <option key={r.id} value={r.id}>{r.customer_name}</option>)}
             </Select>
@@ -233,7 +239,7 @@ export function MealServicePage() {
                       <span className="text-brand-muted">ETB {Number(m.item_price||0).toFixed(2)}</span>
                       <div className="flex gap-2">
                         <Button size="sm" variant="secondary" onClick={()=>editMeal(m)}>Edit</Button>
-                        <Button size="sm" variant="danger" onClick={()=>removeMeal(m)}>Remove</Button>
+                        <Button size="sm" variant="danger" onClick={()=>{ clearMessages(); setDeleteTarget({ kind:'meal', item:m }) }}>Remove</Button>
                       </div>
                     </div>
                   </div>
@@ -242,16 +248,25 @@ export function MealServicePage() {
               {!historyMeals.length && <div className="p-3 text-brand-muted">No meal records found.</div>}
             </div>
           </Card>
-        </div>
+        )}
 
-        <Card className="lg:col-span-1">
-          <PageHeader title="Meal overview" description="Use Record meal to add a new service charge." />
-          <div className="mt-5 rounded-xl border border-brand-line bg-brand-panel2 p-5">
-            <div className="text-sm text-brand-muted">Quick total</div>
-            <div className="mt-2 text-3xl font-bold text-brand-text">ETB {breakfastTotal.toFixed(2)}</div>
+        {activeTab === 'overview' && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <StatCard label="Meals today" value={String(todayMeals.length)} />
+              <StatCard label="Meal records" value={String(meals.length)} />
+              <StatCard label="Breakfast charges" value={'ETB ' + breakfastTotal.toFixed(2)} />
+            </div>
+            <Card>
+              <PageHeader title="Meal overview" description="Use Record meal to add a new service charge." />
+              <div className="mt-5 rounded-xl border border-brand-line bg-brand-panel2 p-5">
+                <div className="text-sm text-brand-muted">Quick total</div>
+                <div className="mt-2 text-3xl font-bold text-brand-text">ETB {breakfastTotal.toFixed(2)}</div>
+              </div>
+            </Card>
           </div>
-        </Card>
-      </div>
+        )}
+      </SlidingTabs>
 
       <Modal open={typeOpen} onClose={()=>{ setTypeOpen(false); setTypeForm({...emptyType}) }} title={typeForm.id ? 'Edit breakfast item' : 'Add breakfast item'} description="The item is available to active guests in this branch." size="sm">
         <form onSubmit={saveType} className="grid gap-5">
@@ -300,6 +315,19 @@ export function MealServicePage() {
             </div>
           </form>
       </Modal>
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onClose={()=>setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+        title={deleteTarget?.kind === 'type' ? 'Remove breakfast item?' : 'Remove meal record?'}
+        description={deleteTarget?.kind === 'type'
+          ? `Remove "${deleteTarget.item.name}" from the breakfast menu?`
+          : deleteTarget?.kind === 'meal'
+            ? `Remove the meal record for ${deleteTarget.item.item_name} on ${deleteTarget.item.service_date}?`
+            : ''}
+        confirmLabel="Remove"
+        confirmingLabel="Removing..."
+      />
     </Page>
   )
 }

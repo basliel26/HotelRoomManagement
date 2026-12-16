@@ -50,6 +50,7 @@ With Supabase CLI linked to the project:
 supabase secrets set SERVICE_ROLE_KEY=YOUR_SERVICE_ROLE_KEY
 supabase secrets set INVITE_REDIRECT_URL=https://YOUR_PROJECT.supabase.co/auth/v1/callback
 supabase functions deploy create-user
+supabase functions deploy delete-user
 ```
 
 `SUPABASE_URL` and `SUPABASE_ANON_KEY` are provided automatically to Edge Functions by Supabase.
@@ -57,9 +58,10 @@ supabase functions deploy create-user
 Without CLI:
 - Supabase dashboard -> Edge Functions -> Create function -> name `create-user`
 - Paste `supabase/functions/create-user/index.ts`
+- Create another function named `delete-user` and paste `supabase/functions/delete-user/index.ts`
 - Add secrets: `SUPABASE_SERVICE_ROLE_KEY`, optional `INVITE_REDIRECT_URL`
 
-The function checks the caller session and requires `profiles.role = 'admin'` before inviting users.
+Both functions check the caller session and require `profiles.role = 'admin'`. Removing a staff account blocks sign-in and soft-deletes its profile so historical records remain intact. The last active administrator cannot be removed.
 
 ## 7) First data
 - Log in as admin in the app

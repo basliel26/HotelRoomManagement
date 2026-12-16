@@ -262,8 +262,9 @@ export function applyRemoteRow(table: string, row: any) {
   }
   const cols = allowed[table]
   if (!cols) return
-  const local = queryGet(`select id, updated_at from ${table} where id=?`, [row.id]) as any
-  if (local && String(local.updated_at) >= String(row.updated_at)) return
+  const local = queryGet(`select id, updated_at, deleted_at from ${table} where id=?`, [row.id]) as any
+  const incomingProfileDeletion = table === 'profiles' && row.deleted_at && !local?.deleted_at
+  if (local && String(local.updated_at) >= String(row.updated_at) && !incomingProfileDeletion) return
   const data: any = {}
   for (const c of cols) if (row[c] !== undefined) data[c] = row[c]
   if (!data.id) return

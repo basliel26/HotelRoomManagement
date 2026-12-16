@@ -3,7 +3,7 @@ import { Building2, Plus, Search } from 'lucide-react'
 import { db } from '../lib/db'
 import { useSyncRefresh } from '../lib/useSyncRefresh'
 import { useAuth } from '../context/AuthContext'
-import { Page, PageHeader, Card, Button, Input, Modal } from '../components/ui'
+import { Page, PageHeader, Card, Button, Input, Modal, ConfirmDialog } from '../components/ui'
 
 type Branch = { id:string; name:string; location:string; phone:string }
 
@@ -17,6 +17,7 @@ export function BranchesPage() {
   const [msg, setMsg] = useState('')
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<Branch | null>(null)
   async function load(){ setItems(await db.list('branches') as any[]) }
   useEffect(()=>{ load() }, [])
   useSyncRefresh(load)
@@ -46,15 +47,13 @@ export function BranchesPage() {
     }
   }
 
-  async function remove(b: Branch) {
-    setMsg('')
+  async function removeBranch(b: Branch) {
     const [rooms, types, rentals] = await Promise.all([
       db.list('rooms', b.id) as Promise<any[]>,
       db.list('room_types', b.id) as Promise<any[]>,
       db.list('rentals', b.id) as Promise<any[]>,
     ])
-    if (rooms.length || types.length || rentals.length) return setMsg('Cannot delete branch with rooms, room types, or rentals.')
-    if (!confirm(`Delete branch "${b.name}"?`)) return
+    if (rooms.length || types.length || rentals.length) throw new Error('Cannot delete this branch while it has rooms, room types, or rentals.')
     await db.remove('branches', b.id)
     if (editingId === b.id) clear()
     await load(); setMsg('Branch deleted (queued for sync).')
@@ -90,7 +89,7 @@ export function BranchesPage() {
               </div>
               <div className="flex gap-2">
                 <Button variant="secondary" size="sm" onClick={()=>startEdit(branch)}>Edit</Button>
-                <Button variant="danger" size="sm" onClick={()=>remove(branch)}>Delete</Button>
+                <Button variant="danger" size="sm" onClick={()=>setDeleteTarget(branch)}>Delete</Button>
               </div>
             </div>
           ))}
@@ -110,6 +109,15 @@ export function BranchesPage() {
           </div>
         </form>
       </Modal>
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onClose={()=>setDeleteTarget(null)}
+        onConfirm={()=>deleteTarget ? removeBranch(deleteTarget) : Promise.resolve()}
+        title="Delete branch?"
+        description={deleteTarget ? `Delete "${deleteTarget.name}"? This action cannot be undone.` : ''}
+        confirmLabel="Delete branch"
+        confirmingLabel="Deleting..."
+      />
     </Page>
   )
 }

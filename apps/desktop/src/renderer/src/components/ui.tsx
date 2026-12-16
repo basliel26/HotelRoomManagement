@@ -1,4 +1,4 @@
-import { PropsWithChildren } from 'react'
+import { PropsWithChildren, useRef, useState } from 'react'
 
 export function Card({ children, className = '', ...props }: PropsWithChildren<{ className?: string } & React.HTMLAttributes<HTMLDivElement>>) {
   return <div className={`card ${className}`} {...props}>{children}</div>
@@ -149,6 +149,143 @@ export function Modal({
           <button type="button" onClick={onClose} aria-label="Close" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-brand-line text-brand-muted hover:bg-brand-panel2 hover:text-brand-text">×</button>
         </div>
         <div className="max-h-[calc(92vh-84px)] overflow-y-auto px-6 py-5">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+export function ConfirmDialog({
+  open,
+  onClose,
+  onConfirm,
+  title,
+  description,
+  confirmLabel = 'Confirm',
+  confirmingLabel = 'Please wait...',
+  variant = 'danger'
+}: {
+  open: boolean
+  onClose: () => void
+  onConfirm: () => Promise<void>
+  title: string
+  description: string
+  confirmLabel?: string
+  confirmingLabel?: string
+  variant?: 'danger' | 'primary'
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  function close() {
+    if (busy) return
+    setError('')
+    onClose()
+  }
+
+  async function confirm() {
+    setBusy(true)
+    setError('')
+    try {
+      await onConfirm()
+      onClose()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal open={open} onClose={close} title={title} size="sm">
+      <div className="space-y-4">
+        <p className="text-sm leading-6 text-brand-muted">{description}</p>
+        {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-200">{error}</p>}
+        <div className="flex justify-end gap-3 border-t border-brand-line pt-4">
+          <Button type="button" variant="secondary" onClick={close} disabled={busy}>Cancel</Button>
+          <Button type="button" variant={variant} onClick={confirm} disabled={busy}>
+            {busy ? confirmingLabel : confirmLabel}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+export type SlidingTab<T extends string> = { id: T; label: string; icon?: React.ReactNode }
+
+export function SlidingTabs<T extends string>({
+  tabs,
+  activeTab,
+  onChange,
+  ariaLabel,
+  idPrefix,
+  children
+}: {
+  tabs: readonly SlidingTab<T>[]
+  activeTab: T
+  onChange: (tab: T) => void
+  ariaLabel: string
+  idPrefix: string
+  children: React.ReactNode
+}) {
+  const [direction, setDirection] = useState<'left' | 'right'>('right')
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const activeTabIndex = tabs.findIndex(tab => tab.id === activeTab)
+
+  function selectTab(tabId: T) {
+    const nextIndex = tabs.findIndex(tab => tab.id === tabId)
+    if (nextIndex < 0 || nextIndex === activeTabIndex) return
+    setDirection(nextIndex > activeTabIndex ? 'right' : 'left')
+    onChange(tabId)
+  }
+
+  function handleTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    let nextIndex = index
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length
+    else if (event.key === 'ArrowLeft') nextIndex = (index + tabs.length - 1) % tabs.length
+    else if (event.key === 'Home') nextIndex = 0
+    else if (event.key === 'End') nextIndex = tabs.length - 1
+    else return
+    event.preventDefault()
+    selectTab(tabs[nextIndex].id)
+    tabRefs.current[nextIndex]?.focus()
+  }
+
+  return (
+    <div>
+      <div role="tablist" aria-label={ariaLabel} className="relative mb-5 flex border-b border-brand-line">
+        {tabs.map((tab, index) => (
+          <button
+            key={tab.id}
+            ref={element => { tabRefs.current[index] = element }}
+            type="button"
+            role="tab"
+            id={`${idPrefix}-tab-${tab.id}`}
+            aria-selected={activeTab === tab.id}
+            aria-controls={`${idPrefix}-panel`}
+            tabIndex={activeTab === tab.id ? 0 : -1}
+            onClick={() => selectTab(tab.id)}
+            onKeyDown={event => handleTabKeyDown(event, index)}
+            className={`flex flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 py-3 text-xs font-semibold transition-colors sm:text-sm ${activeTab === tab.id ? 'text-brand-accent' : 'text-brand-muted hover:text-brand-text'}`}
+          >
+            {tab.icon}{tab.label}
+          </button>
+        ))}
+        <span
+          aria-hidden="true"
+          className="absolute bottom-0 left-0 h-0.5 bg-brand-accent transition-transform duration-300 ease-out motion-reduce:transition-none"
+          style={{ width: `${100 / tabs.length}%`, transform: `translateX(${activeTabIndex * 100}%)` }}
+        />
+      </div>
+      <div
+        key={activeTab}
+        id={`${idPrefix}-panel`}
+        role="tabpanel"
+        aria-labelledby={`${idPrefix}-tab-${activeTab}`}
+        tabIndex={0}
+        className={`tab-panel-enter tab-panel-${direction} outline-none`}
+      >
+        {children}
       </div>
     </div>
   )
