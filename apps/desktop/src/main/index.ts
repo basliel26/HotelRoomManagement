@@ -5,7 +5,7 @@ import { registerIpc } from './ipc'
 
 app.commandLine.appendSwitch('disable-gpu', '1')
 
-function createWindow(dbInitError: Error | null): void {
+function createWindow(): void {
   const win = new BrowserWindow({
     width: 1360,
     height: 860,
@@ -33,18 +33,16 @@ function createWindow(dbInitError: Error | null): void {
 }
 
 app.whenReady().then(async () => {
-  let dbInitError: Error | null = null
   try {
     await initDb()
-  } catch (e: any) {
-    dbInitError = e
-    console.error('[ELECTRON] initDb failed', e.message, e.stack)
+  } catch (error) {
+    console.error('[ELECTRON] initDb failed', error)
   }
   console.log('[ELECTRON] ELECTRON_RENDERER_URL', process.env.ELECTRON_RENDERER_URL)
   registerIpc()
-  createWindow(dbInitError)
+  createWindow()
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow(null)
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 

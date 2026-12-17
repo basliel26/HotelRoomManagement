@@ -1,25 +1,26 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Plus, Search } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { CalendarDays, Eye, FileText, Plus, Search, XCircle } from 'lucide-react'
 import { db } from '../lib/db'
+import { createLocalId } from '../lib/id'
 import { useSyncRefresh } from '../lib/useSyncRefresh'
 import { useAuth } from '../context/AuthContext'
 import { useBranch } from '../context/BranchContext'
 import { BranchPicker } from '../components/BranchPicker'
+import { RentalCheckInDialog, type RentalCaptureStatus, type RentalFormValues } from '../components/RentalCheckInDialog'
+import { RentalDetailsModal } from '../components/RentalDetailsModal'
+import { RentalExtensionDialog, type RentalExtensionForm } from '../components/RentalExtensionDialog'
+import { RentalScansDialog } from '../components/RentalScansDialog'
 import { calcTotal, nightsBetween } from '@hrm/domain'
+import type { Rental, Room, RoomType } from '@hrm/domain'
 import { printRentalReceipt } from '../lib/receipt'
 import { idCaptureApi, idScanQueueApi, getIdScanUrl, uploadIdScan, type CapturedIdScan, type IdScanSide } from '../lib/idScans'
-import { Page, PageHeader, Card, Button, Input, Select, Textarea, Dialog, Modal, ConfirmDialog } from '../components/ui'
+import { Page, PageHeader, Card, Button, Input, ConfirmDialog, OverflowMenu, Pagination } from '../components/ui'
+import { toast } from 'sonner'
+import { usePagination } from '../lib/usePagination'
+import { userFacingError } from '../lib/userFacingError'
+import { LocalizedContent, useLocale } from '../context/LocaleContext'
 
-type Room = { id:string; room_number:string; room_type_id:string; branch_id:string }
-type RoomType = { id:string; name:string; base_price:number }
-type Rental = any
-type CaptureStatus = { adb:boolean; version:string; devices:string[]; companion:boolean; error:string | null }
-
-function newDraftId() {
-  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(16).slice(2)}`
-}
 function parseLocal(value: string) {
   if (!value) return null
   const d = new Date(value)
@@ -35,47 +36,73 @@ function formatDateTime(value: string) {
 
 export function RentalsPage() {
   const { profile } = useAuth()
+  const { t } = useLocale()
   const { branchId } = useBranch()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [rooms, setRooms] = useState<Room[]>([])
   const [types, setTypes] = useState<RoomType[]>([])
   const [rentals, setRentals] = useState<Rental[]>([])
   const [createOpen, setCreateOpen] = useState(false)
   const [search, setSearch] = useState('')
-  const [branches, setBranches] = useState<any[]>([])
-  const [msg, setMsg] = useState('')
   const [cancelTarget, setCancelTarget] = useState<Rental | null>(null)
-  const [form, setForm] = useState({ room_id:'', customer_name:'', customer_phone:'', customer_id_number:'', check_in:'', expected_check_out:'', daily_rate:'', payment_method:'cash', notes:'' })
+  const [form, setForm] = useState<RentalFormValues>({ room_id:'', customer_name:'', customer_phone:'', customer_id_number:'', check_in:'', expected_check_out:'', daily_rate:'', payment_method:'cash', notes:'' })
   const [formErrors, setFormErrors] = useState<Record<string,string>>({})
   const [extendFor, setExtendFor] = useState<Rental | null>(null)
-  const [extendForm, setExtendForm] = useState({ new_check_out:'', additional_payment:'0', payment_method:'cash' })
+  const [extendForm, setExtendForm] = useState<RentalExtensionForm>({ new_check_out:'', additional_payment:'0', payment_method:'cash' })
   const [extendError, setExtendError] = useState('')
   const [scanRental, setScanRental] = useState<Rental | null>(null)
+  const [detailRental, setDetailRental] = useState<Rental | null>(null)
   const [scanUrls, setScanUrls] = useState<Record<IdScanSide, string | null>>({ front:null, back:null })
   const [busyScan, setBusyScan] = useState(false)
-  const [draftId, setDraftId] = useState(newDraftId)
+  const [draftId, setDraftId] = useState(createLocalId)
   const [captures, setCaptures] = useState<Record<IdScanSide, CapturedIdScan | null>>({ front:null, back:null })
   const [captureBusy, setCaptureBusy] = useState<IdScanSide | null>(null)
-  const [captureStatus, setCaptureStatus] = useState<CaptureStatus | null>(null)
+  const [captureStatus, setCaptureStatus] = useState<RentalCaptureStatus | null>(null)
+
+  useEffect(() => {
+    if (searchParams.get('new') !== '1') return
+    setCreateOpen(true)
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.delete('new')
+    setSearchParams(nextParams, { replace: true })
+  }, [searchParams, setSearchParams])
 
   async function refreshCaptureStatus() {
-    try { setCaptureStatus(await idCaptureApi.status() as CaptureStatus) }
-    catch { setCaptureStatus({ adb:false, version:'', devices:[], companion:false, error:'Unable to check phone camera status.' }) }
+    try {
+      const status = await idCaptureApi.status() as RentalCaptureStatus
+      setCaptureStatus({
+        ...status,
+        error: status.error
+          ? userFacingError(status.error, 'Phone camera is unavailable. Check the device connection and try again.', 'Check phone camera status')
+          : null
+      })
+    }
+    catch (error) {
+      setCaptureStatus({
+        adb:false,
+        version:'',
+        devices:[],
+        companion:false,
+        error:userFacingError(error, 'Unable to check phone camera status. Check the device connection and try again.', 'Check phone camera status')
+      })
+    }
   }
   useEffect(()=>{ refreshCaptureStatus() }, [])
 
   async function captureFor(side: IdScanSide) {
-    setMsg(''); setCaptureBusy(side)
+    setCaptureBusy(side)
     try {
       const captured = await idCaptureApi.capture(side, draftId) as CapturedIdScan
       setCaptures(prev => ({ ...prev, [side]: captured }))
-      setMsg(`${side === 'front' ? 'Front' : 'Back'} ID captured. It will upload on the next sync after check-in.`)
-    } catch (err:any) {
-      setMsg('Phone capture failed: ' + (err?.message || String(err)))
+      const sideLabel = t(side === 'front' ? 'Front' : 'Back')
+      toast.success(t('{side} ID captured. It will upload on the next sync after check-in.', { side: sideLabel }))
+    } catch (err) {
+      toast.error(userFacingError(err, 'Could not capture the ID image. Check the phone connection and try again.', 'Capture ID image'))
       await refreshCaptureStatus()
     } finally { setCaptureBusy(null) }
   }
 
-  async function autoCheckoutOverdue(list: any[]) {
+  const autoCheckoutOverdue = useCallback(async (list: Rental[]) => {
     const now = new Date()
     if (now.getHours() < 12) return false
     const overdue = list.filter(r => r.status === 'active' && r.expected_check_out && new Date(r.expected_check_out) <= now)
@@ -83,29 +110,30 @@ export function RentalsPage() {
       await db.upsert('rentals', { ...r, status: 'completed', actual_check_out: r.expected_check_out, notes: (r.notes || '') + (r.notes ? ' ' : '') + '[auto-checkout]' })
     }
     return overdue.length > 0
-  }
+  }, [])
 
-  async function load() {
+  const load = useCallback(async () => {
     const b = profile?.role === 'admin' ? (branchId || null) : (profile?.branch_id || null)
-    const [rms, tps, rts, brs] = await Promise.all([
-      db.list('rooms', b), db.list('room_types', b), db.list('rentals', b), db.list('branches')
+    const [rms, tps, rts] = await Promise.all([
+      db.list('rooms', b), db.list('room_types', b), db.list('rentals', b)
     ])
-    const changed = await autoCheckoutOverdue(rts as any[])
+    const changed = await autoCheckoutOverdue(rts)
     if (changed) {
       const rts2 = await db.list('rentals', b)
-      setRooms(rms as any); setTypes(tps as any); setRentals(rts2 as any); setBranches(brs as any[])
+      setRooms(rms); setTypes(tps); setRentals(rts2)
       return
     }
-    setRooms(rms as any); setTypes(tps as any); setRentals(rts as any); setBranches(brs as any[])
-  }
-  useEffect(()=>{ load() }, [profile?.id, branchId])
+    setRooms(rms); setTypes(tps); setRentals(rts)
+  }, [autoCheckoutOverdue, profile?.branch_id, profile?.role, branchId])
+  useEffect(()=>{ load() }, [profile?.id, load])
   useSyncRefresh(load)
 
-  const active = useMemo(()=>rentals.filter((r:any)=>r.status==='active'), [rentals])
-  const filteredActive = useMemo(() => active.filter((r:any) =>
+  const active = useMemo(()=>rentals.filter(r=>r.status==='active'), [rentals])
+  const filteredActive = useMemo(() => active.filter(r =>
     `${r.customer_name} ${r.customer_phone} ${rooms.find(room => room.id === r.room_id)?.room_number || ''}`.toLowerCase().includes(search.toLowerCase())
   ), [active, rooms, search])
-  const occupied = new Set(active.map((r:any)=>r.room_id))
+  const activePagination = usePagination(filteredActive, `${search}|${branchId || ''}|${profile?.branch_id || ''}`)
+  const occupied = new Set(active.map(r=>r.room_id))
   const availableRooms = rooms.filter(r => !occupied.has(r.id))
 
   function onRoomChange(roomId:string) {
@@ -126,7 +154,7 @@ export function RentalsPage() {
     if (!form.room_id || !room) errs.room_id = 'Select an available room.'
     if (!bid) errs.room_id = 'Branch is required.'
     if (profile?.role !== 'admin' && bid && profile?.branch_id && bid !== profile.branch_id) errs.room_id = 'You can only create rentals for your branch.'
-    if (room && active.some((r:any)=>r.room_id === room.id)) errs.room_id = 'This room already has an active rental.'
+    if (room && active.some(r=>r.room_id === room.id)) errs.room_id = 'This room already has an active rental.'
     if (!form.customer_name.trim()) errs.customer_name = 'Guest name is required.'
     const checkIn = parseLocal(form.check_in)
     const expected = parseLocal(form.expected_check_out)
@@ -155,9 +183,9 @@ export function RentalsPage() {
   }
 
   async function createRental(e:React.FormEvent) {
-    e.preventDefault(); setMsg(''); setFormErrors({})
+    e.preventDefault(); setFormErrors({})
     const { errs, room, checkIn, expected, daily } = validateCreate()
-    if (Object.keys(errs).length) { setFormErrors(errs); setMsg('Please fix the highlighted fields.'); return }
+    if (Object.keys(errs).length) { setFormErrors(errs); toast.error(t('Please fix the highlighted fields.')); return }
     if (!profile || !room || !checkIn || !expected) return
     const bid = room.branch_id || branchId || profile.branch_id || ''
     const checkInStr = form.check_in.replace('T',' ') + ':00'
@@ -179,14 +207,14 @@ export function RentalsPage() {
       daily_rate: daily,
       total_amount: totalAmt,
       payment_method: form.payment_method,
-      status: 'active',
+      status: 'active' as const,
       notes: form.notes
     }
     try {
       await db.upsert('rentals', payload)
       if (totalAmt > 0) {
         await db.upsert('rental_payments', {
-          id: newDraftId(),
+          id: createLocalId(),
           rental_id: draftId,
           branch_id: bid,
           receptionist_id: profile.id,
@@ -207,29 +235,26 @@ export function RentalsPage() {
       }
       setForm({ room_id:'', customer_name:'', customer_phone:'', customer_id_number:'', check_in:'', expected_check_out:'', daily_rate:'', payment_method:'cash', notes:'' })
       setFormErrors({})
-      setDraftId(newDraftId())
+      setDraftId(createLocalId())
       setCaptures({ front:null, back:null })
       setCreateOpen(false)
-      await load(); setMsg('Checked in (queued). ' + nightsBetween(checkInStr, expectedStr) + ' night(s), ETB ' + totalAmt + '.' + (queued ? ` ${queued} ID scan(s) queued for upload.` : ''))
-    } catch (err:any) { setMsg('Check-in failed: ' + (err?.message || String(err))) }
+      const scansMessage = queued ? t(' {count} ID scan(s) queued for upload.', { count: queued }) : ''
+      await load(); toast.success(t('Checked in (queued). {nights} night(s), ETB {amount}.{scans}', { nights: nightsBetween(checkInStr, expectedStr), amount: totalAmt, scans: scansMessage }))
+    } catch (err) { toast.error(userFacingError(err, 'Could not complete check-in. Review the reservation details and try again.', 'Check in guest')) }
   }
 
-  async function checkout(r:any) {
+  async function checkout(r:Rental) {
     try {
       await db.upsert('rentals', { ...r, status:'completed', actual_check_out: new Date().toISOString() })
-      await load(); setMsg('Checked out (queued).')
-    } catch (err:any) { setMsg('Checkout failed: ' + (err?.message || String(err))) }
+      await load(); toast.success(t('Checked out (queued).'))
+    } catch (err) { toast.error(userFacingError(err, 'Could not complete checkout. Try again in a moment.', 'Check out guest')) }
   }
   async function confirmCancel() {
     if (!cancelTarget) return
-    try {
-      await db.upsert('rentals', { ...cancelTarget, status:'cancelled', actual_check_out: new Date().toISOString() })
-      await load(); setMsg('Rental cancelled (queued).')
-    } catch (err:any) {
-      throw new Error('Cancel failed: ' + (err?.message || String(err)))
-    }
+    await db.upsert('rentals', { ...cancelTarget, status:'cancelled', actual_check_out: new Date().toISOString() })
+    await load(); toast.success(t('Rental cancelled (queued).'))
   }
-  function openExtend(r:any) {
+  function openExtend(r:Rental) {
     setExtendFor(r)
     setExtendError('')
     setExtendForm({ new_check_out: r.expected_check_out?.slice(0,16) || today, additional_payment:'0', payment_method:r.payment_method || 'cash' })
@@ -259,7 +284,7 @@ export function RentalsPage() {
       await db.upsert('rentals', { ...extendFor, expected_check_out: nextDate, total_amount: Number(extendFor.total_amount||0)+additional, payment_method: extendForm.payment_method })
       if (additional > 0) {
         await db.upsert('rental_payments', {
-          id: newDraftId(),
+          id: createLocalId(),
           rental_id: extendFor.id,
           branch_id: extendFor.branch_id,
           receptionist_id: profile?.id || null,
@@ -270,162 +295,74 @@ export function RentalsPage() {
           note: `Extended to ${nextDate}`
         })
       }
-      setExtendFor(null); setExtendError(''); await load(); setMsg('Stay extended (queued).')
-    } catch (err:any) { setExtendError('Extend failed: ' + (err?.message || String(err))) }
+      setExtendFor(null); setExtendError(''); await load(); toast.success(t('Stay extended (queued).'))
+    } catch (err) { setExtendError(userFacingError(err, 'Could not extend this stay. Check the checkout time and try again.', 'Extend stay')) }
   }
-  async function receipt(r:any) { await printRentalReceipt(r) }
-  async function openScans(r:any) {
-    setScanRental(r)
-    setScanUrls({
-      front: await getIdScanUrl(r.customer_id_scan_front),
-      back: await getIdScanUrl(r.customer_id_scan_back)
-    })
+  async function receipt(r:Rental) {
+    try { await printRentalReceipt(r) }
+    catch (err) { toast.error(userFacingError(err, 'Could not prepare the receipt. Try printing again.', 'Print rental receipt')) }
   }
-  async function uploadScan(r:any, side:IdScanSide, e:React.ChangeEvent<HTMLInputElement>) {
+  async function openScans(r:Rental) {
+    try {
+      setScanRental(r)
+      setScanUrls({
+        front: await getIdScanUrl(r.customer_id_scan_front),
+        back: await getIdScanUrl(r.customer_id_scan_back)
+      })
+    } catch (err) {
+      toast.error(userFacingError(err, 'Could not load the saved ID scans. Check your connection and try again.', 'Load ID scans'))
+    }
+  }
+  async function uploadScan(r:Rental, side:IdScanSide, e:React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    setBusyScan(true); setMsg('')
+    setBusyScan(true)
     try {
       const path = await uploadIdScan(r.branch_id, r.id, side, file)
       await db.upsert('rentals', { ...r, [side === 'front' ? 'customer_id_scan_front' : 'customer_id_scan_back']: path })
       const url = await getIdScanUrl(path)
       setScanUrls(prev => ({ ...prev, [side]: url }))
-      await load(); setMsg('ID scan uploaded.')
-    } catch (err:any) { setMsg('ID upload failed: ' + (err.message || String(err))) }
+      await load(); toast.success(t('ID scan uploaded.'))
+    } catch (err) { toast.error(userFacingError(err, 'Could not upload this ID scan. Check your connection and try again.', 'Upload ID scan')) }
     setBusyScan(false)
     e.target.value = ''
   }
 
   return (
-    <Page>
+    <LocalizedContent><Page>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <PageHeader title="Reservations" description="Check-in, checkout, extend and manage guest stays." />
+        <PageHeader title="Reservations" description="Check-in, checkout, extend and manage guest stays." className="sm:hidden" />
         <div className="flex items-center gap-3"><BranchPicker /><Button onClick={()=>setCreateOpen(true)} variant="primary"><Plus className="mr-2 h-4 w-4" />New check-in</Button></div>
       </div>
-      {msg && <Card>{msg}</Card>}
       <div className="grid grid-cols-1 gap-6">
-        <Modal open={createOpen} onClose={()=>setCreateOpen(false)} title="New check-in" description="Register the guest and assign an available room." size="lg">
-            <form onSubmit={createRental} className="grid gap-4">
-              <div className="flex flex-col gap-1">
-                <span className="text-sm text-brand-muted">Room</span>
-                <Select
-                  value={form.room_id}
-                  onChange={e=>{ onRoomChange(e.target.value); setFormErrors(p=>({...p,room_id:''})) }}
-                  required
-                  className={`border-brand-line ${formErrors.room_id ? 'border-red-500' : ''} focus:border-brand-accent focus:ring-1 focus:ring-brand-accent`}
-                >
-                  <option value="">Select available room</option>
-                  {availableRooms.map(r => <option key={r.id} value={r.id}>Room {r.room_number}</option>)}
-                </Select>
-                {formErrors.room_id && <p className="text-xs text-red-400">{formErrors.room_id}</p>}
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-sm text-brand-muted">Guest name</span>
-                <Input
-                  placeholder="Guest name"
-                  value={form.customer_name}
-                  onChange={e=>{ setForm({...form,customer_name:e.target.value}); setFormErrors(p=>({...p,customer_name:''})) }}
-                  required
-                  className={`border-brand-line ${formErrors.customer_name ? 'border-red-500' : ''} focus:border-brand-accent focus:ring-1 focus:ring-brand-accent`}
-                />
-                {formErrors.customer_name && <p className="text-xs text-red-400">{formErrors.customer_name}</p>}
-              </div>
-              <Input placeholder="Phone" value={form.customer_phone} onChange={e=>setForm({...form,customer_phone:e.target.value})} />
-              <Input placeholder="ID number (optional)" value={form.customer_id_number} onChange={e=>setForm({...form,customer_id_number:e.target.value})} />
-              <div className="p-3 border border-brand-line rounded-lg bg-brand-panel2">
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <span className="text-xs text-brand-muted">Phone camera ID scans</span>
-                  <span className={`text-xs font-medium ${captureStatus?.companion ? 'text-green-400' : 'text-red-400'}`}>
-                    {captureStatus?.companion ? 'Companion ready' : (captureStatus?.error || 'Companion app not connected')}
-                  </span>
-                </div>
-                <div className="flex gap-3 mb-3">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    disabled={!captureStatus?.companion || captureBusy !== null}
-                    onClick={()=>captureFor('front')}
-                  >
-                    {captureBusy === 'front' ? 'Capturing...' : 'Capture front'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    disabled={!captureStatus?.companion || captureBusy !== null}
-                    onClick={()=>captureFor('back')}
-                  >
-                    {captureBusy === 'back' ? 'Capturing...' : 'Capture back'}
-                  </Button>
-                  <Button type="button" variant="secondary" size="sm" onClick={refreshCaptureStatus}>Refresh</Button>
-                </div>
-                {(captures.front || captures.back) && (
-                  <div className="flex gap-3 flex-wrap mb-3">
-                    {captures.front && <img src={captures.front.dataUrl} alt="Front ID preview" className="w-24 h-16 object-cover border border-brand-line rounded" />}
-                    {captures.back && <img src={captures.back.dataUrl} alt="Back ID preview" className="w-24 h-16 object-cover border border-brand-line rounded" />}
-                  </div>
-                )}
-                <p className="text-xs text-brand-muted">Connect phone via USB, enable ADB debugging, and open the companion app to enable capture.</p>
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-sm text-brand-muted">Check-in</span>
-                <Input
-                  type="datetime-local"
-                  value={form.check_in}
-                  onChange={e=>{ setForm({...form,check_in:e.target.value}); setFormErrors(p=>({...p,check_in:''})) }}
-                  required
-                  className={`border-brand-line ${formErrors.check_in ? 'border-red-500' : ''} focus:border-brand-accent focus:ring-1 focus:ring-brand-accent`}
-                />
-                {formErrors.check_in && <p className="text-xs text-red-400">{formErrors.check_in}</p>}
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-sm text-brand-muted">Expected checkout</span>
-                <Input
-                  type="datetime-local"
-                  value={form.expected_check_out}
-                  onChange={e=>{ setForm({...form,expected_check_out:e.target.value}); setFormErrors(p=>({...p,expected_check_out:''})) }}
-                  required
-                  className={`border-brand-line ${formErrors.expected_check_out ? 'border-red-500' : ''} focus:border-brand-accent focus:ring-1 focus:ring-brand-accent`}
-                />
-                {formErrors.expected_check_out && <p className="text-xs text-red-400">{formErrors.expected_check_out}</p>}
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-sm text-brand-muted">Daily rate</span>
-                <Input
-                  placeholder="Daily rate"
-                  type="number"
-                  min="0"
-                  value={form.daily_rate}
-                  onChange={e=>{ setForm({...form,daily_rate:e.target.value}); setFormErrors(p=>({...p,daily_rate:''})) }}
-                  required
-                  className={`border-brand-line ${formErrors.daily_rate ? 'border-red-500' : ''} focus:border-brand-accent focus:ring-1 focus:ring-brand-accent`}
-                />
-                {formErrors.daily_rate && <p className="text-xs text-red-400">{formErrors.daily_rate}</p>}
-              </div>
-              <Select value={form.payment_method} onChange={e=>setForm({...form,payment_method:e.target.value})}>
-                <option value="cash">Cash</option>
-                <option value="transfer">Transfer</option>
-              </Select>
-              <Textarea placeholder="Notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})} />
-              <p className="text-sm text-brand-muted">Total: ETB {total}</p>
-              <div className="flex justify-end gap-3 border-t border-brand-line pt-5">
-                <Button type="button" variant="secondary" onClick={()=>setCreateOpen(false)}>Cancel</Button>
-                <Button type="submit" variant="primary">Check in guest</Button>
-              </div>
-            </form>
-        </Modal>
+        <RentalCheckInDialog
+          open={createOpen}
+          form={form}
+          formErrors={formErrors}
+          availableRooms={availableRooms}
+          total={total}
+          captureStatus={captureStatus}
+          captureBusy={captureBusy}
+          captures={captures}
+          onFormChange={setForm}
+          onFormErrorsChange={setFormErrors}
+          onRoomChange={onRoomChange}
+          onCapture={captureFor}
+          onRefreshCaptureStatus={refreshCaptureStatus}
+          onClose={() => setCreateOpen(false)}
+          onSubmit={createRental}
+        />
         <div>
-          <Card className="p-0 overflow-hidden">
+          <Card className="p-0 overflow-visible">
             <div className="flex flex-col gap-3 border-b border-brand-line px-5 py-4 sm:flex-row sm:items-center">
-              <PageHeader title="Active rentals" description={`${filteredActive.length} active guests`} />
+              <PageHeader title="Active rentals" description={t('{count} active guests', { count: filteredActive.length })} />
               <div className="relative w-full max-w-md sm:ml-auto">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
                 <Input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search guest or room" className="pl-10" />
               </div>
             </div>
             <div className="divide-y divide-brand-line">
-              {filteredActive.map((r:any) => {
+              {activePagination.pageItems.map(r => {
                 const room = rooms.find(x=>x.id===r.room_id)
                 return (
                   <div key={r.id} className="flex flex-col gap-3 px-5 py-5 hover:bg-brand-bg/60 lg:flex-row lg:items-center">
@@ -435,89 +372,68 @@ export function RentalsPage() {
                       <div className="mt-1 text-sm text-brand-muted">Room {room?.room_number || '?'} • In {(r.check_in||'').replace('T',' ').slice(0,16)} • Out {(r.expected_check_out||'').replace('T',' ').slice(0,16)}</div>
                     </div>
                     <div className="text-sm font-semibold text-brand-text">ETB {Number(r.total_amount||0).toFixed(2)}</div>
-                    <div className="flex gap-2 flex-wrap">
+                    <div className="flex items-center gap-2">
+                      <Button size="sm" variant="secondary" onClick={()=>setDetailRental(r)}>Details</Button>
                       <Button size="sm" variant="primary" onClick={()=>checkout(r)}>Checkout</Button>
-                      <Button size="sm" variant="secondary" onClick={()=>openExtend(r)}>Extend</Button>
-                      <Button size="sm" variant="secondary" onClick={()=>openScans(r)}>ID scan</Button>
-                      <Button size="sm" variant="secondary" onClick={()=>receipt(r)}>Receipt</Button>
-                      <Button size="sm" variant="danger" onClick={()=>setCancelTarget(r)}>Cancel</Button>
+                      <OverflowMenu
+                        label={t('More actions for {name}', { name: r.customer_name })}
+                        actions={[
+                          { label:'Extend stay', icon:<CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />, onSelect:()=>openExtend(r) },
+                          { label:'View ID scans', icon:<Eye className="h-4 w-4 shrink-0" aria-hidden="true" />, onSelect:()=>openScans(r) },
+                          { label:'Print receipt', icon:<FileText className="h-4 w-4 shrink-0" aria-hidden="true" />, onSelect:()=>receipt(r) },
+                          { label:'Cancel rental', icon:<XCircle className="h-4 w-4 shrink-0" aria-hidden="true" />, onSelect:()=>setCancelTarget(r), destructive:true }
+                        ]}
+                      />
                     </div>
                   </div>
                 )
               })}
               {!filteredActive.length && <div className="p-10 text-center text-sm text-brand-muted">{search ? 'No active guests match your search.' : 'No active rentals.'}</div>}
             </div>
+            <Pagination
+              page={activePagination.page}
+              pageSize={activePagination.pageSize}
+              total={activePagination.total}
+              onPageChange={activePagination.setPage}
+              onPageSizeChange={activePagination.setPageSize}
+            />
           </Card>
         </div>
       </div>
 
       {extendFor && (
-        <Dialog open={!!extendFor} onClose={()=>setExtendFor(null)}>
-          <PageHeader title="Extend stay" />
-          <div className="text-sm text-brand-muted mb-3">{extendFor?.customer_name}</div>
-          <div className="text-sm text-brand-muted mb-3">Current checkout: {formatDateTime(extendFor?.expected_check_out) || '-'}</div>
-          <div className="flex flex-col gap-1">
-            <span className="text-sm text-brand-muted">New checkout</span>
-            <Input
-              type="datetime-local"
-              value={extendForm.new_check_out}
-              onChange={e=>{ setExtendForm({...extendForm,new_check_out:e.target.value}); setExtendError('') }}
-              className={`border-brand-line ${extendError ? 'border-red-500' : ''} focus:border-brand-accent focus:ring-1 focus:ring-brand-accent`}
-            />
-            {extendError && <p className="text-xs text-red-400">{extendError}</p>}
-          </div>
-          <div className="flex flex-col gap-1">
-            <span className="text-sm text-brand-muted">Additional payment</span>
-            <Input type="number" min="0" value={extendForm.additional_payment} onChange={e=>setExtendForm({...extendForm,additional_payment:e.target.value})} />
-          </div>
-          <Select value={extendForm.payment_method} onChange={e=>setExtendForm({...extendForm,payment_method:e.target.value})}>
-            <option value="cash">Cash</option>
-            <option value="transfer">Transfer</option>
-          </Select>
-          <div className="flex gap-3 justify-end mt-4">
-            <Button type="button" variant="primary" onClick={saveExtend}>Save extension</Button>
-          </div>
-        </Dialog>
+        <RentalExtensionDialog
+          rental={extendFor}
+          form={extendForm}
+          error={extendError}
+          currentCheckout={formatDateTime(extendFor.expected_check_out) || '-'}
+          onFormChange={setExtendForm}
+          onErrorChange={setExtendError}
+          onClose={() => setExtendFor(null)}
+          onSave={saveExtend}
+        />
       )}
-
-      {scanRental && (
-        <Dialog open={!!scanRental} onClose={()=>setScanRental(null)}>
-          <PageHeader title="ID scans" />
-          <div className="text-sm text-brand-muted mb-4">{scanRental?.customer_name}</div>
-          {['front','back'].map((side) => {
-            const url = scanUrls[side as IdScanSide]
-            return (
-              <div key={side} className="flex flex-col gap-2 mb-3 last:mb-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm text-brand-muted">{side === 'front' ? 'Front' : 'Back'}</span>
-                </div>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={e=>uploadScan(scanRental!, side as IdScanSide, e)}
-                  disabled={busyScan}
-                  className="block w-full text-sm text-brand-muted file:mr-4 file:py-2 file:px-4 file:rounded-button file:border-0 file:text-brand-text file:bg-brand-accent hover:file:bg-brand-accent2 disabled:opacity-50"
-                />
-                {url && (
-                  <div className="flex items-center gap-3">
-                    <a href={url} target="_blank" rel="noopener noreferrer" className="text-brand-accent underline text-sm">View {side === 'front' ? 'front' : 'back'}</a>
-                    <Button size="sm" variant="secondary" onClick={()=>window.open(url, '_blank')} disabled={busyScan}>Open</Button>
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </Dialog>
-      )}
+      <RentalScansDialog
+        rental={scanRental}
+        scanUrls={scanUrls}
+        busy={busyScan}
+        onClose={() => setScanRental(null)}
+        onUpload={uploadScan}
+      />
+      <RentalDetailsModal
+        rental={detailRental}
+        roomNumber={detailRental ? rooms.find(room=>room.id===detailRental.room_id)?.room_number : undefined}
+        onClose={()=>setDetailRental(null)}
+      />
       <ConfirmDialog
         open={!!cancelTarget}
         onClose={()=>setCancelTarget(null)}
         onConfirm={confirmCancel}
         title="Cancel reservation?"
-        description={cancelTarget ? `Cancel the reservation for ${cancelTarget.customer_name}? The room will become available again.` : ''}
+        description={cancelTarget ? t('Cancel the reservation for {name}? The room will become available again.', { name: cancelTarget.customer_name }) : ''}
         confirmLabel="Cancel reservation"
         confirmingLabel="Cancelling..."
       />
-    </Page>
+    </Page></LocalizedContent>
   )
 }

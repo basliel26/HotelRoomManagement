@@ -1,4 +1,4 @@
-export function csvCell(value: any) {
+export function csvCell(value: unknown) {
   const s = value === null || value === undefined ? '' : String(value)
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
@@ -12,9 +12,9 @@ export function downloadCsv(filename: string, csv: string) {
   URL.revokeObjectURL(url)
 }
 
-export function tableToCsv(title: string, columns: string[], rows: any[]) {
+export function tableToCsv(title: string, columns: readonly string[], rows: readonly object[]) {
   const lines: string[] = [title, columns.join(',')]
-  for (const row of rows) lines.push(columns.map(c => csvCell(row[c])).join(','))
+  for (const row of rows) lines.push(columns.map(column => csvCell(Reflect.get(row, column))).join(','))
   return lines.join('\r\n') + '\r\n\r\n'
 }
 

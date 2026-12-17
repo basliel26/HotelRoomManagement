@@ -1,16 +1,22 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BarChart3, Coffee, History as HistoryIcon, ListChecks, Plus, Utensils } from 'lucide-react'
 import { db } from '../lib/db'
+import { createLocalId } from '../lib/id'
 import { useSyncRefresh } from '../lib/useSyncRefresh'
 import { useAuth } from '../context/AuthContext'
 import { useBranch } from '../context/BranchContext'
 import { BranchPicker } from '../components/BranchPicker'
-import { printRentalReceipt } from '../lib/receipt'
-import { Page, PageHeader, Card, Button, Input, Select, StatCard, Textarea, Modal, ConfirmDialog, SlidingTabs } from '../components/ui'
+import { BreakfastMealDialogs } from '../components/BreakfastMealDialogs'
+import { BreakfastOrderDialogs, type BreakfastMealForm, type BreakfastTypeForm } from '../components/BreakfastOrderDialogs'
+import { BreakfastMenuPanel, MealHistoryPanel, MealOverviewPanel, TodayMealsPanel } from '../components/MealServiceTabPanels'
+import { printBreakfastVoucher } from '../lib/receipt'
+import { Page, PageHeader, Button, ConfirmDialog, SlidingTabs } from '../components/ui'
+import { toast } from 'sonner'
+import { usePagination } from '../lib/usePagination'
+import { userFacingError } from '../lib/userFacingError'
+import { LocalizedContent, useLocale } from '../context/LocaleContext'
+import type { BreakfastType, MealService as Meal, Rental, Room } from '@hrm/domain'
 
-type BreakfastType = { id:string; name:string; price:number; branch_id:string; is_active:number; deleted_at?:string | null }
-type Rental = { id:string; customer_name:string; room_id:string; branch_id:string; status:string; expected_check_out:string }
-type Meal = { id:string; rental_id:string; service_date:string; item_name:string; item_price:number; delivery_method:string; notes:string; deleted_at?:string | null }
 const mealTabs = [
   { id:'today', label:'Today', icon:<Coffee className="h-4 w-4" /> },
   { id:'menu', label:'Menu', icon:<ListChecks className="h-4 w-4" /> },
@@ -19,28 +25,33 @@ const mealTabs = [
 ] as const
 type DeleteTarget = { kind:'type'; item:BreakfastType } | { kind:'meal'; item:Meal }
 
-const emptyType = { id:'', name:'', price:'150', is_active:1 }
-const emptyMeal = { id:'', rental_id:'', breakfast_type_id:'', service_date:new Date().toISOString().slice(0,10), delivery_method:'restaurant', notes:'' }
+const emptyType: BreakfastTypeForm = { id:'', name:'', price:'150', is_active:1 }
+const emptyMeal: BreakfastMealForm = { id:'', rental_id:'', breakfast_type_id:'', service_date:new Date().toISOString().slice(0,10), delivery_method:'room', notes:'', is_complimentary:true }
 
 export function MealServicePage() {
   const { profile } = useAuth()
+  const { t } = useLocale()
   const { branchId } = useBranch()
   const [types, setTypes] = useState<BreakfastType[]>([])
   const [rentals, setRentals] = useState<Rental[]>([])
   const [activeRentals, setActiveRentals] = useState<Rental[]>([])
   const [meals, setMeals] = useState<Meal[]>([])
-  const [rooms, setRooms] = useState<any[]>([])
-  const [typeForm, setTypeForm] = useState({ ...emptyType })
-  const [form, setForm] = useState({ ...emptyMeal })
+  const [rooms, setRooms] = useState<Room[]>([])
+  const [typeForm, setTypeForm] = useState<BreakfastTypeForm>({ ...emptyType })
+  const [form, setForm] = useState<BreakfastMealForm>({ ...emptyMeal })
   const [historyRental, setHistoryRental] = useState('')
   const [activeTab, setActiveTab] = useState<'today'|'menu'|'history'|'overview'>('today')
-  const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
   const [typeOpen, setTypeOpen] = useState(false)
   const [mealOpen, setMealOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
+  const [detailMeal, setDetailMeal] = useState<Meal | null>(null)
+  const [pickupTarget, setPickupTarget] = useState<Meal | null>(null)
+  const [waiterName, setWaiterName] = useState('')
+  const [voucherPrinted, setVoucherPrinted] = useState(false)
+  const [pickupSaving, setPickupSaving] = useState(false)
 
-  async function load() {
+  const load = useCallback(async () => {
     const b = profile?.role === 'admin' ? (branchId || null) : (profile?.branch_id || null)
     const [allTypes, rms, allRentals, allMeals] = await Promise.all([
       db.listAll('breakfast_types', b),
@@ -48,16 +59,15 @@ export function MealServicePage() {
       db.list('rentals', b),
       db.listAll('meal_services', b)
     ])
-    const liveTypes = (allTypes as any[]).filter(t => !t.deleted_at)
-    const liveMeals = (allMeals as any[]).filter(m => !m.deleted_at)
-    const allR = allRentals as any[]
-    setTypes(liveTypes as any[])
-    setRooms(rms as any[])
-    setRentals(allR as any[])
-    setActiveRentals(allR.filter(r => r.status === 'active') as any[])
-    setMeals(liveMeals as any[])
-  }
-  useEffect(()=>{ load() }, [profile?.id, branchId])
+    const liveTypes = allTypes.filter(t => !t.deleted_at)
+    const liveMeals = allMeals.filter(m => !m.deleted_at)
+    setTypes(liveTypes)
+    setRooms(rms)
+    setRentals(allRentals)
+    setActiveRentals(allRentals.filter(r => r.status === 'active'))
+    setMeals(liveMeals)
+  }, [profile?.branch_id, profile?.role, branchId])
+  useEffect(()=>{ load() }, [profile?.id, load])
   useSyncRefresh(load)
 
   const rentalById = useMemo(() => new Map(rentals.map(r => [r.id, r] as const)), [rentals])
@@ -67,10 +77,13 @@ export function MealServicePage() {
   const historyMeals = meals
     .filter(m => !historyRental || m.rental_id === historyRental)
     .sort((a,b)=>String(b.service_date||'').localeCompare(String(a.service_date||'')))
+  const todayPagination = usePagination(todayMeals, `${branchId || profile?.branch_id || ''}|${today}`)
+  const menuPagination = usePagination(types, `${branchId || profile?.branch_id || ''}`)
+  const historyPagination = usePagination(historyMeals, `${branchId || profile?.branch_id || ''}|${historyRental}`)
   const breakfastTotal = meals.reduce((s,m)=>s+Number(m.item_price||0),0)
   const visibleTabs = mealTabs.filter(tab => tab.id !== 'menu' || profile?.role === 'admin')
 
-  function clearMessages() { setMsg(''); setError('') }
+  function clearMessages() { setError('') }
   function branchForMutation() {
     const bid = profile?.role === 'admin' ? branchId : profile?.branch_id
     if (!bid) setError('Select a branch first.')
@@ -97,16 +110,16 @@ export function MealServicePage() {
         is_active: typeForm.is_active,
         deleted_at: null
       })
-      setTypeForm({ ...emptyType }); setTypeOpen(false); await load(); setMsg('Breakfast item saved (queued).')
-    } catch (err:any) { setError('Save failed: ' + (err?.message || String(err))) }
+      setTypeForm({ ...emptyType }); setTypeOpen(false); await load(); toast.success(t('Breakfast item saved (queued).'))
+    } catch (err) { setError(userFacingError(err, 'Could not save this breakfast item. Check the details and try again.', 'Save breakfast item')) }
   }
-  async function toggleType(t: BreakfastType) {
+  async function toggleType(item: BreakfastType) {
     clearMessages()
     if (profile?.role !== 'admin') return setError('Admin only.')
     try {
-      await db.upsert('breakfast_types', { id:t.id, name:t.name, price:t.price, branch_id:t.branch_id, is_active:t.is_active ? 0 : 1 })
-      await load(); setMsg(t.is_active ? 'Item deactivated (queued).' : 'Item activated (queued).')
-    } catch (err:any) { setError('Update failed: ' + (err?.message || String(err))) }
+      await db.upsert('breakfast_types', { id:item.id, name:item.name, price:item.price, branch_id:item.branch_id, is_active:item.is_active ? 0 : 1 })
+      await load(); toast.success(t(item.is_active ? 'Item deactivated (queued).' : 'Item activated (queued).'))
+    } catch (err) { setError(userFacingError(err, 'Could not update this breakfast item. Try again in a moment.', 'Update breakfast item')) }
   }
   async function confirmDelete() {
     if (!deleteTarget) return
@@ -114,12 +127,13 @@ export function MealServicePage() {
       if (profile?.role !== 'admin') throw new Error('Admin only.')
       await db.remove('breakfast_types', deleteTarget.item.id)
       if (typeForm.id === deleteTarget.item.id) setTypeForm({ ...emptyType })
-      await load(); setMsg('Breakfast item removed (queued).')
+      await load(); toast.success(t('Breakfast item removed (queued).'))
       return
     }
+    if (deleteTarget.item.pickup_status === 'picked_up') throw new Error('Picked-up breakfast records cannot be removed.')
     await db.remove('meal_services', deleteTarget.item.id)
     if (form.id === deleteTarget.item.id) setForm({ ...emptyMeal })
-    await load(); setMsg('Meal removed (queued).')
+    await load(); toast.success(t('Meal removed (queued).'))
   }
 
   async function saveMeal(e: React.FormEvent) {
@@ -128,193 +142,204 @@ export function MealServicePage() {
     const rental = rentals.find(r=>r.id===form.rental_id)
     if (!type) return setError('Select a breakfast item.')
     if (!rental) return setError('Select a rental.')
+    if (!rental.room_id) return setError('The selected rental has no room assigned. Update the rental before recording breakfast.')
     const bid = rental.branch_id || branchForMutation()
     if (!bid) return
     if (profile?.role !== 'admin' && profile?.branch_id && rental.branch_id !== profile.branch_id) return setError('You can only record meals for your branch.')
     if (!form.service_date) return setError('Service date is required.')
-    const duplicate = meals.find(m => m.rental_id === form.rental_id && m.service_date === form.service_date && m.id !== form.id)
-    if (duplicate) return setError('A meal is already recorded for this rental on that date. Edit it instead.')
+    const existing = meals.find(meal => meal.id === form.id)
+    if (existing?.pickup_status === 'picked_up') return setError('Picked-up breakfast records cannot be changed.')
+    const duplicateComplimentary = form.is_complimentary && meals.find(meal =>
+      meal.service_date === form.service_date &&
+      meal.room_id === rental.room_id &&
+      Boolean(meal.is_complimentary) &&
+      meal.id !== form.id
+    )
+    if (duplicateComplimentary) return setError('This room already has its complimentary breakfast for that day.')
     try {
       await db.upsert('meal_services', {
-        id: form.id || undefined,
+        id: form.id || createLocalId(),
         rental_id: rental.id,
         branch_id: rental.branch_id,
         meal_type: 'breakfast',
+        room_id: rental.room_id,
         breakfast_type_id: type.id,
         item_name: type.name,
-        item_price: type.price,
+        item_price: form.is_complimentary ? 0 : type.price,
+        is_complimentary: form.is_complimentary,
         service_date: form.service_date,
         delivery_method: form.delivery_method,
         served_by: profile?.id || null,
-        served_at: new Date().toISOString(),
+        served_at: existing?.served_at || new Date().toISOString(),
         notes: form.notes,
+        pickup_status: existing?.pickup_status || 'pending',
+        picked_up_by: existing?.picked_up_by || '',
+        picked_up_at: existing?.picked_up_at || null,
         deleted_at: null
       })
-      setForm({ ...emptyMeal, service_date: form.service_date }); await load(); setMsg(form.id ? 'Meal updated (queued).' : 'Meal recorded (queued).')
+      setForm({ ...emptyMeal, service_date: form.service_date }); await load(); toast.success(t(form.id ? 'Meal updated (queued).' : 'Breakfast order recorded. Issue a voucher when the waiter arrives.'))
       setMealOpen(false)
-    } catch (err:any) { setError('Save failed: ' + (err?.message || String(err))) }
+    } catch (err) { setError(userFacingError(err, 'Could not record this breakfast order. Check the selected reservation and try again.', 'Record breakfast order')) }
   }
   function editMeal(m: Meal) {
     clearMessages()
-    setForm({ id:m.id, rental_id:m.rental_id, breakfast_type_id:'', service_date:m.service_date, delivery_method:m.delivery_method, notes:m.notes || '' })
+    if (m.pickup_status === 'picked_up') return setError('Picked-up breakfast records cannot be changed.')
+    setForm({ id:m.id, rental_id:m.rental_id, breakfast_type_id:'', service_date:m.service_date, delivery_method:m.delivery_method, notes:m.notes || '', is_complimentary:Boolean(m.is_complimentary) })
     const match = types.find(t => t.name === m.item_name)
     if (match) setForm(f => ({ ...f, breakfast_type_id: match.id }))
     else setTypeForm({ ...emptyType, name:m.item_name, price:String(m.item_price || 0), is_active:0 })
     setMealOpen(true)
   }
+  function beginPickup(meal: Meal) {
+    clearMessages()
+    setPickupTarget(meal)
+    setWaiterName('')
+    setVoucherPrinted(false)
+  }
+  function printPickupVoucher() {
+    if (!pickupTarget) return
+    const collector = waiterName.trim()
+    if (!collector) return setError('Enter the waiter name or staff ID before printing.')
+    const rental = rentalById.get(pickupTarget.rental_id)
+    if (!rental) return setError('The guest reservation could not be found.')
+    const room = roomById.get(rental.room_id)
+    const opened = printBreakfastVoucher({
+      voucherNumber: `BF-${pickupTarget.id.toUpperCase()}`,
+      guestName: rental.customer_name,
+      roomNumber: room?.room_number || '?',
+      itemName: pickupTarget.item_name,
+      serviceDate: pickupTarget.service_date,
+      waiterName: collector,
+      issuedBy: profile?.full_name || profile?.username || 'Reception',
+      issuedAt: new Date().toLocaleString(),
+      complimentary: Boolean(pickupTarget.is_complimentary),
+      amount: Number(pickupTarget.item_price || 0)
+    })
+    if (!opened) return setError('The voucher print window was blocked. Allow pop-ups and try again.')
+    setVoucherPrinted(true)
+    setError('')
+  }
+  async function confirmPickup() {
+    if (!pickupTarget) return
+    const collector = waiterName.trim()
+    if (!collector) return setError('Waiter name or staff ID is required.')
+    if (!voucherPrinted) return setError('Print the breakfast voucher before confirming handover.')
+    setPickupSaving(true)
+    try {
+      await db.upsert('meal_services', {
+        ...pickupTarget,
+        pickup_status: 'picked_up',
+        picked_up_by: collector,
+        picked_up_at: new Date().toISOString()
+      })
+      await load()
+      setPickupTarget(null)
+      setWaiterName('')
+      setVoucherPrinted(false)
+      toast.success(t('Breakfast voucher {id} issued to {name}.', { id: pickupTarget.id.slice(0, 8).toUpperCase(), name: collector }))
+    } catch (err) {
+      setError(userFacingError(err, 'Could not confirm this breakfast pickup. Try again in a moment.', 'Confirm breakfast pickup'))
+    } finally {
+      setPickupSaving(false)
+    }
+  }
   return (
-    <Page>
+    <LocalizedContent><Page>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <PageHeader title="Breakfast Service" description="Manage breakfast items and guest meal charges." />
+        <PageHeader title="Breakfast Service" description="Manage breakfast items and guest meal charges." className="sm:hidden" />
         <div className="flex flex-wrap items-center gap-3">
           <BranchPicker />
           {profile?.role === 'admin' && activeTab === 'menu' && <Button variant="secondary" onClick={()=>{ setTypeForm({...emptyType}); setTypeOpen(true) }}><Plus className="mr-2 h-4 w-4" />Add menu item</Button>}
           <Button variant="primary" onClick={()=>{ setForm({...emptyMeal}); setMealOpen(true) }}><Utensils className="mr-2 h-4 w-4" />Record meal</Button>
         </div>
       </div>
-      {msg && <div className="card">{msg}</div>}
       {error && <div className="card text-brand-danger">{error}</div>}
 
       <SlidingTabs tabs={visibleTabs} activeTab={activeTab} onChange={setActiveTab} ariaLabel="Breakfast sections" idPrefix="breakfast">
         {activeTab === 'today' && (
-          <Card>
-            <PageHeader title="Today's services" description={`${todayMeals.length} meals recorded today`} />
-            <div className="mt-4 divide-y divide-brand-line">
-              {todayMeals.map(m => {
-                const rental = rentalById.get(m.rental_id)
-                const room = roomById.get(rental?.room_id)
-                return (
-                  <div key={m.id} className="flex items-center justify-between gap-3 py-3">
-                    <span>{rental?.customer_name || 'Rental'} • Room {room?.room_number || '?'}</span>
-                    <span className="text-brand-muted">{m.item_name} • ETB {Number(m.item_price||0).toFixed(2)}</span>
-                  </div>
-                )
-              })}
-              {!todayMeals.length && <div className="p-3 text-brand-muted">No meals recorded today.</div>}
-            </div>
-          </Card>
+          <TodayMealsPanel
+            meals={todayMeals}
+            lookups={{ rentalById, roomById }}
+            pagination={todayPagination}
+            onDetails={setDetailMeal}
+            onIssueVoucher={beginPickup}
+          />
         )}
 
         {activeTab === 'menu' && profile?.role === 'admin' && (
-          <Card>
-            <PageHeader title="Breakfast Menu" description={`${types.length} configured items`} />
-            <div className="mt-4 divide-y divide-brand-line">
-              {types.map(t => (
-                <div key={t.id} className="flex items-center justify-between gap-3 py-4">
-                  <div>
-                    <span className="font-semibold">{t.name}</span>
-                    {!t.is_active && <span className="ml-2 text-xs text-brand-danger">(inactive)</span>}
-                    <div className="mt-1 text-sm text-brand-muted">ETB {Number(t.price||0).toFixed(2)}</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button variant="secondary" size="sm" onClick={()=>{ setTypeForm({ id:t.id, name:t.name, price:String(t.price), is_active:t.is_active }); setTypeOpen(true) }}>Edit</Button>
-                    <Button variant={t.is_active ? 'secondary' : 'success'} size="sm" onClick={()=>toggleType(t)}>{t.is_active ? 'Deactivate' : 'Activate'}</Button>
-                    <Button variant="danger" size="sm" onClick={()=>{ clearMessages(); setDeleteTarget({ kind:'type', item:t }) }}>Remove</Button>
-                  </div>
-                </div>
-              ))}
-              {!types.length && <div className="py-3 text-brand-muted">No breakfast items yet.</div>}
-            </div>
-          </Card>
+          <BreakfastMenuPanel
+            types={types}
+            pagination={menuPagination}
+            onEdit={type => {
+              setTypeForm({ id: type.id, name: type.name, price: String(type.price), is_active: Number(Boolean(type.is_active)) })
+              setTypeOpen(true)
+            }}
+            onToggle={toggleType}
+            onDelete={type => {
+              clearMessages()
+              setDeleteTarget({ kind: 'type', item: type })
+            }}
+          />
         )}
 
         {activeTab === 'history' && (
-          <Card>
-            <PageHeader title="Meal history" description={`${historyMeals.length} meal records`} />
-            <Select value={historyRental} onChange={e=>setHistoryRental(e.target.value)} className="mb-4 mt-4 w-fit max-w-xs">
-              <option value="">All rentals</option>
-              {rentals.map(r => <option key={r.id} value={r.id}>{r.customer_name}</option>)}
-            </Select>
-            <div className="divide-y divide-brand-line">
-              {historyMeals.map(m => {
-                const rental = rentalById.get(m.rental_id)
-                const room = roomById.get(rental?.room_id)
-                return (
-                  <div key={m.id} className="flex flex-col gap-2 p-3 last:border-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span>{m.service_date} • {rental?.customer_name || 'Rental'} • Room {room?.room_number || '?'}</span>
-                      <span className="text-brand-muted text-sm">{m.delivery_method === 'room' ? 'Room delivery' : 'Restaurant'}{m.notes ? ' • ' + m.notes : ''}</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-brand-muted">ETB {Number(m.item_price||0).toFixed(2)}</span>
-                      <div className="flex gap-2">
-                        <Button size="sm" variant="secondary" onClick={()=>editMeal(m)}>Edit</Button>
-                        <Button size="sm" variant="danger" onClick={()=>{ clearMessages(); setDeleteTarget({ kind:'meal', item:m }) }}>Remove</Button>
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-              {!historyMeals.length && <div className="p-3 text-brand-muted">No meal records found.</div>}
-            </div>
-          </Card>
+          <MealHistoryPanel
+            meals={historyMeals}
+            rentals={rentals}
+            lookups={{ rentalById, roomById }}
+            historyRental={historyRental}
+            pagination={historyPagination}
+            onHistoryRentalChange={setHistoryRental}
+            onDetails={setDetailMeal}
+            onIssueVoucher={beginPickup}
+            onEdit={editMeal}
+            onDelete={meal => {
+              clearMessages()
+              setDeleteTarget({ kind: 'meal', item: meal })
+            }}
+          />
         )}
 
         {activeTab === 'overview' && (
-          <div className="space-y-5">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <StatCard label="Meals today" value={String(todayMeals.length)} />
-              <StatCard label="Meal records" value={String(meals.length)} />
-              <StatCard label="Breakfast charges" value={'ETB ' + breakfastTotal.toFixed(2)} />
-            </div>
-            <Card>
-              <PageHeader title="Meal overview" description="Use Record meal to add a new service charge." />
-              <div className="mt-5 rounded-xl border border-brand-line bg-brand-panel2 p-5">
-                <div className="text-sm text-brand-muted">Quick total</div>
-                <div className="mt-2 text-3xl font-bold text-brand-text">ETB {breakfastTotal.toFixed(2)}</div>
-              </div>
-            </Card>
-          </div>
+          <MealOverviewPanel todayCount={todayMeals.length} mealCount={meals.length} breakfastTotal={breakfastTotal} />
         )}
       </SlidingTabs>
 
-      <Modal open={typeOpen} onClose={()=>{ setTypeOpen(false); setTypeForm({...emptyType}) }} title={typeForm.id ? 'Edit breakfast item' : 'Add breakfast item'} description="The item is available to active guests in this branch." size="sm">
-        <form onSubmit={saveType} className="grid gap-5">
-          <div className="grid gap-2"><label className="text-sm font-medium">Item name</label><Input value={typeForm.name} onChange={e=>setTypeForm({...typeForm,name:e.target.value})} required /></div>
-          <div className="grid gap-2"><label className="text-sm font-medium">Price</label><Input value={typeForm.price} onChange={e=>setTypeForm({...typeForm,price:e.target.value})} type="number" min="0" required /></div>
-          <label className="flex items-center gap-2 text-sm text-brand-muted"><input type="checkbox" checked={!!typeForm.is_active} onChange={e=>setTypeForm({...typeForm,is_active:e.target.checked ? 1 : 0})} />Active</label>
-          <div className="flex justify-end gap-3 border-t border-brand-line pt-5"><Button type="button" variant="secondary" onClick={()=>{ setTypeOpen(false); setTypeForm({...emptyType}) }}>Cancel</Button><Button type="submit" variant="primary">{typeForm.id ? 'Save changes' : 'Create item'}</Button></div>
-        </form>
-      </Modal>
-
-      <Modal open={mealOpen} onClose={()=>{ setMealOpen(false); setForm({...emptyMeal}) }} title={form.id ? 'Edit meal' : 'Record meal'} description="Add or update a breakfast charge for a guest." size="lg">
-          <form onSubmit={saveMeal} className="grid gap-4">
-            <Select
-              value={form.rental_id}
-              onChange={e=>setForm({...form,rental_id:e.target.value})}
-              required
-            >
-              <option value="">Select rental</option>
-              {(form.id ? rentals : activeRentals).map(r => (
-                <option key={r.id} value={r.id}>{r.customer_name}{r.status !== 'active' ? ` (${r.status})` : ''}</option>
-              ))}
-            </Select>
-            <Select
-              value={form.breakfast_type_id}
-              onChange={e=>setForm({...form,breakfast_type_id:e.target.value})}
-              required
-            >
-              <option value="">Select breakfast item</option>
-              {types.filter(t => t.is_active || t.id === form.breakfast_type_id).map(t => (
-                <option key={t.id} value={t.id}>{t.name} — ETB {Number(t.price||0).toFixed(2)}</option>
-              ))}
-            </Select>
-            {!types.some(t => t.id === form.breakfast_type_id) && typeForm.name && <div className="text-brand-danger text-sm">Selected historical item is inactive. Save it in the menu first.</div>}
-            <div className="flex flex-col gap-1">
-              <span className="text-sm text-brand-muted">Service date</span>
-              <Input type="date" value={form.service_date} onChange={e=>setForm({...form,service_date:e.target.value})} />
-            </div>
-            <Select value={form.delivery_method} onChange={e=>setForm({...form,delivery_method:e.target.value})}>
-              <option value="restaurant">Restaurant</option>
-              <option value="room">Room delivery</option>
-            </Select>
-            <Textarea placeholder="Notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})} />
-            <div className="flex justify-end gap-3 border-t border-brand-line pt-5">
-              <Button type="button" variant="secondary" onClick={()=>{ setMealOpen(false); setForm({...emptyMeal}) }}>Cancel</Button>
-              <Button type="submit" variant="primary">{form.id ? 'Save changes' : 'Record meal'}</Button>
-            </div>
-          </form>
-      </Modal>
+      <BreakfastOrderDialogs
+        typeOpen={typeOpen}
+        typeForm={typeForm}
+        mealOpen={mealOpen}
+        mealForm={form}
+        breakfastTypes={types}
+        rentals={rentals}
+        activeRentals={activeRentals}
+        onTypeFormChange={setTypeForm}
+        onMealFormChange={setForm}
+        onTypeClose={() => { setTypeOpen(false); setTypeForm({ ...emptyType }) }}
+        onMealClose={() => { setMealOpen(false); setForm({ ...emptyMeal }) }}
+        onTypeSubmit={saveType}
+        onMealSubmit={saveMeal}
+      />
+      <BreakfastMealDialogs
+        detailMeal={detailMeal}
+        detailRental={detailMeal ? rentalById.get(detailMeal.rental_id) : undefined}
+        detailRoom={detailMeal ? roomById.get(rentalById.get(detailMeal.rental_id)?.room_id || '') : undefined}
+        pickupTarget={pickupTarget}
+        pickupRental={pickupTarget ? rentalById.get(pickupTarget.rental_id) : undefined}
+        pickupRoom={pickupTarget ? roomById.get(rentalById.get(pickupTarget.rental_id)?.room_id || '') : undefined}
+        waiterName={waiterName}
+        voucherPrinted={voucherPrinted}
+        pickupSaving={pickupSaving}
+        error={error}
+        onDetailClose={() => setDetailMeal(null)}
+        onPickupClose={() => {
+          if (pickupSaving) return
+          setPickupTarget(null); setWaiterName(''); setVoucherPrinted(false)
+        }}
+        onWaiterNameChange={name => { setWaiterName(name); setVoucherPrinted(false) }}
+        onPrintVoucher={printPickupVoucher}
+        onConfirmPickup={confirmPickup}
+      />
       <ConfirmDialog
         open={!!deleteTarget}
         onClose={()=>setDeleteTarget(null)}
@@ -328,6 +353,6 @@ export function MealServicePage() {
         confirmLabel="Remove"
         confirmingLabel="Removing..."
       />
-    </Page>
+    </Page></LocalizedContent>
   )
 }

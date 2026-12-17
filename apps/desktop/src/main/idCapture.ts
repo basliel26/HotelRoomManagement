@@ -56,8 +56,8 @@ export async function idCaptureStatus() {
       companion,
       error: devices.length ? null : 'No ADB device connected.'
     }
-  } catch (e: any) {
-    return { adb: false, version: '', devices: [] as string[], companion: false, error: e?.message || String(e) }
+  } catch (error) {
+    return { adb: false, version: '', devices: [] as string[], companion: false, error: error instanceof Error ? error.message : String(error) }
   }
 }
 
@@ -117,8 +117,8 @@ async function requestCompanionCapture(side: IdScanSide, rentalId: string) {
       try {
         const parsed = JSON.parse(line) as CompanionResponse
         finish(() => resolvePromise(parsed))
-      } catch (e: any) {
-        finish(() => reject(new Error('Invalid companion response: ' + (e?.message || String(e)))))
+      } catch (error) {
+        finish(() => reject(new Error('Invalid companion response: ' + (error instanceof Error ? error.message : String(error)))))
       }
     })
     socket.on('timeout', () => finish(() => reject(new Error('Companion camera timed out.'))))

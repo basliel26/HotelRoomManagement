@@ -1,7 +1,9 @@
 import { nightsBetween } from '@hrm/domain'
+import type { MealService, Rental, RentalPayment } from '@hrm/domain'
 import { db } from './db'
 
-type ReceiptData = { rental:any; roomNumber:string; branchName:string; meals:any[]; payments:any[] }
+type ReceiptPayment = Pick<RentalPayment, 'payment_type' | 'payment_method' | 'paid_at' | 'amount' | 'note'>
+type ReceiptData = { rental:Rental; roomNumber:string; branchName:string; meals:MealService[]; payments:ReceiptPayment[] }
 
 function esc(value: unknown): string {
   return String(value ?? '')
@@ -11,8 +13,8 @@ function esc(value: unknown): string {
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#039;')
 }
-function money(value: any) { return Number(value || 0).toFixed(2) }
-function shortDate(value: any) {
+function money(value: number) { return value.toFixed(2) }
+function shortDate(value: string | null) {
   if (!value) return '-'
   const s = String(value).replace('T', ' ')
   return s.length > 16 ? s.slice(0, 16) : s
@@ -21,7 +23,7 @@ function row(label: string, detail: string, amount: number, bold = false) {
   return `<tr class="${bold ? 'total' : ''}"><td>${esc(label)}${detail ? `<div class="detail">${esc(detail)}</div>` : ''}</td><td class="amount">${money(amount)}</td></tr>`
 }
 
-export async function printRentalReceipt(rental: any) {
+export async function printRentalReceipt(rental: Rental) {
   const bid = rental.branch_id || null
   const [rooms, branches, meals, payments] = await Promise.all([
     db.list('rooms', bid),
@@ -29,14 +31,14 @@ export async function printRentalReceipt(rental: any) {
     db.list('meal_services', bid),
     db.list('rental_payments', bid)
   ])
-  const room = (rooms as any[]).find(r => r.id === rental.room_id)
-  const branch = (branches as any[]).find(b => b.id === rental.branch_id)
-  const rentalMeals = (meals as any[]).filter(m => m.rental_id === rental.id)
+  const room = rooms.find(r => r.id === rental.room_id)
+  const branch = branches.find(b => b.id === rental.branch_id)
+  const rentalMeals = meals.filter(m => m.rental_id === rental.id)
     .sort((a,b)=>String(a.service_date||'').localeCompare(String(b.service_date||'')))
-  const recordedPayments = (payments as any[]).filter(p => p.rental_id === rental.id)
+  const recordedPayments = payments.filter(p => p.rental_id === rental.id)
     .sort((a,b)=>String(a.paid_at||'').localeCompare(String(b.paid_at||'')))
   const effectivePayments = recordedPayments.length ? recordedPayments : [{
-    payment_type: 'check_in',
+    payment_type: 'check_in' as const,
     payment_method: rental.payment_method || 'cash',
     paid_at: rental.check_in,
     amount: Number(rental.total_amount || 0),
@@ -49,6 +51,57 @@ export async function printRentalReceipt(rental: any) {
     meals: rentalMeals,
     payments: effectivePayments
   })
+}
+
+export function printBreakfastVoucher(data: {
+  voucherNumber: string
+  guestName: string
+  roomNumber: string
+  itemName: string
+  serviceDate: string
+  waiterName: string
+  issuedBy: string
+  issuedAt: string
+  complimentary: boolean
+  amount: number
+}) {
+  const html = [
+    '<!doctype html><html><head><title>Breakfast pickup voucher</title><style>',
+    '@page{size:80mm auto;margin:0}',
+    '*,*:before,*:after{box-sizing:border-box}',
+    'html,body{width:72mm;margin:0;padding:0;background:#fff;color:#111;font-family:Arial,sans-serif}',
+    'body{padding:3mm;font-size:12px}',
+    'h1{font-size:18px;text-align:center;margin:0 0 2mm}',
+    '.subtitle{text-align:center;font-size:13px;font-weight:bold;letter-spacing:.08em;border-top:1px dashed #222;border-bottom:1px dashed #222;padding:2mm 0;margin:2mm 0}',
+    '.row{display:flex;justify-content:space-between;gap:3mm;padding:1.5mm 0;border-bottom:1px dotted #aaa}',
+    '.label{color:#555}.value{text-align:right;font-weight:600;overflow-wrap:anywhere}',
+    '.item{margin:4mm 0;padding:3mm 0;border-top:1px solid #222;border-bottom:1px solid #222;font-size:14px;font-weight:bold}',
+    '.code{text-align:center;font-size:11px;font-weight:bold;overflow-wrap:anywhere;margin-top:3mm}',
+    '.foot{text-align:center;font-size:10px;margin-top:3mm}',
+    '@media print{html,body{width:72mm}}',
+    '</style></head><body>',
+    '<h1>Woliso Hotel</h1>',
+    '<div class="subtitle">BREAKFAST PICKUP VOUCHER</div>',
+    `<div class="row"><span class="label">Room</span><span class="value">${esc(data.roomNumber)}</span></div>`,
+    `<div class="row"><span class="label">Guest</span><span class="value">${esc(data.guestName)}</span></div>`,
+    `<div class="row"><span class="label">Date</span><span class="value">${esc(data.serviceDate)}</span></div>`,
+    `<div class="row"><span class="label">Issued at</span><span class="value">${esc(data.issuedAt)}</span></div>`,
+    `<div class="item">${esc(data.itemName)}${data.complimentary ? ' — COMPLIMENTARY' : ''}</div>`,
+    `<div class="row"><span class="label">Waiter</span><span class="value">${esc(data.waiterName)}</span></div>`,
+    `<div class="row"><span class="label">Issued by</span><span class="value">${esc(data.issuedBy)}</span></div>`,
+    `<div class="row"><span class="label">${data.complimentary ? 'Guest charge' : 'Charge'}</span><span class="value">ETB ${money(data.amount)}</span></div>`,
+    `<div class="code">VOUCHER ${esc(data.voucherNumber)}</div>`,
+    '<div class="row"><span class="label">Waiter acknowledgment</span><span class="value">________________</span></div>',
+    '<div class="foot">Kitchen: verify the voucher number before serving.</div>',
+    '<script>window.onload=()=>window.print()</script>',
+    '</body></html>'
+  ].join('')
+
+  const win = window.open('', '_blank', 'width=340,height=700')
+  if (!win) return false
+  win.document.write(html)
+  win.document.close()
+  return true
 }
 
 export function printReceipt(data: ReceiptData) {

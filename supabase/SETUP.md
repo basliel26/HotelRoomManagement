@@ -14,6 +14,9 @@ Run these files in order:
 6. `supabase/migrations/0006_grants.sql`
 7. `supabase/migrations/0007_payment_ledger.sql`
 8. `supabase/migrations/0008_meal_service_delete.sql`
+9. `supabase/migrations/0009_breakfast_pickup_tracking.sql`
+
+The breakfast migration adds complimentary breakfast and waiter pickup tracking. Existing meal records are retained as already served.
 
 ## 3) Create the owner/admin user
 - Supabase dashboard -> Authentication -> Users -> Add user
