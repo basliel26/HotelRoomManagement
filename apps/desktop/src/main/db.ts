@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
 import type { DatabaseTableMap, DatabaseTableName, DatabaseWriteTableName, IdScanUpload, SyncOutboxItem } from '@hrm/domain'
+import { getFailedOutbox as readFailedOutbox, getPendingOutbox, markOutboxError as recordOutboxError, retryOutbox as resetOutboxRetries } from './outbox'
 
 type SqlValue = initSqlJs.SqlValue
 type SqlRow = Record<string, SqlValue>
@@ -64,7 +65,8 @@ function migrate() {
       payload text not null,
       updated_at text not null,
       synced_at text,
-      retry_count integer not null default 0
+      retry_count integer not null default 0,
+      next_attempt_at text
     );
     create table if not exists id_scan_uploads (
       id text primary key,
@@ -131,8 +133,18 @@ function migrate() {
     create index if not exists idx_rooms_branch on rooms(branch_id);
     create index if not exists idx_rentals_branch_status on rentals(branch_id, status);
   `)
+  migrateOutbox()
   migrateRooms()
   migrateMealServices()
+}
+
+function migrateOutbox() {
+  const database = getDb()
+  const columns = database.exec('pragma table_info(sync_outbox)')[0]?.values ?? []
+  if (!columns.some(column => String(column[1]) === 'next_attempt_at')) {
+    database.exec('alter table sync_outbox add column next_attempt_at text')
+  }
+  database.exec('create index if not exists idx_outbox_retry on sync_outbox(synced_at, next_attempt_at, retry_count)')
 }
 
 function migrateRooms() {
@@ -375,7 +387,7 @@ export function softDelete(table: string, id: string) {
 }
 
 export function getOutbox(limit = 50): SyncOutboxItem[] {
-  return queryAll(`select * from sync_outbox where synced_at is null order by id asc limit ?`, [limit]) as unknown as SyncOutboxItem[]
+  return getPendingOutbox(getDb(), limit)
 }
 export function markOutboxSynced(ids: number[]) {
   if (!ids.length) return
@@ -384,7 +396,14 @@ export function markOutboxSynced(ids: number[]) {
   saveDb()
 }
 export function markOutboxError(id: number) {
-  exec(`update sync_outbox set retry_count=retry_count+1 where id=?`, [id])
+  recordOutboxError(getDb(), id)
+  saveDb()
+}
+export function getFailedOutbox(limit = 200): SyncOutboxItem[] {
+  return readFailedOutbox(getDb(), limit)
+}
+export function retryOutbox(ids: number[] = []) {
+  resetOutboxRetries(getDb(), ids)
   saveDb()
 }
 

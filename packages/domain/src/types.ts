@@ -30,7 +30,7 @@ export interface MealService {
 
 export interface SyncOutboxItem {
   id: number; table_name: string; record_id: string; op: 'upsert' | 'delete'
-  payload: string; updated_at: string; synced_at: string | null; retry_count: number
+  payload: string; updated_at: string; synced_at: string | null; retry_count: number; next_attempt_at: string | null
 }
 
 export interface IdScanUpload {

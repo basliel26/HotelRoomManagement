@@ -24,9 +24,11 @@ const api = {
   },
   sync: {
     getOutbox: (limit?: number) => ipcRenderer.invoke('sync:getOutbox', limit) as Promise<SyncOutboxItem[]>,
+    getFailed: (limit?: number) => ipcRenderer.invoke('sync:getFailed', limit) as Promise<SyncOutboxItem[]>,
+    retry: (ids?: number[]) => ipcRenderer.invoke('sync:retry', ids),
     markSynced: (ids: number[]) => ipcRenderer.invoke('sync:markSynced', ids),
     markError: (id: number) => ipcRenderer.invoke('sync:markError', id),
-    applyRemote: <K extends DatabaseWriteTableName>(table: K, row: Partial<DatabaseTableMap[K]> & { id: string }) =>
+    applyRemote: (table: DatabaseWriteTableName, row: unknown) =>
       ipcRenderer.invoke('sync:applyRemote', table, row) as Promise<void>
   },
   meta: {

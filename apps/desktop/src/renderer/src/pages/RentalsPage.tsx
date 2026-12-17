@@ -358,7 +358,7 @@ export function RentalsPage() {
               <PageHeader title="Active rentals" description={t('{count} active guests', { count: filteredActive.length })} />
               <div className="relative w-full max-w-md sm:ml-auto">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
-                <Input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search guest or room" className="pl-10" />
+                <Input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search guest or room" aria-label={t('Search guest or room')} className="pl-10" />
               </div>
             </div>
             <div className="divide-y divide-brand-line">

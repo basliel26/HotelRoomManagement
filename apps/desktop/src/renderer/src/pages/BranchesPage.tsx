@@ -22,8 +22,17 @@ export function BranchesPage() {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<Branch | null>(null)
-  async function load(){ setItems(await db.list('branches')) }
-  useEffect(()=>{ load() }, [])
+  const [loadError, setLoadError] = useState('')
+  async function load(){
+    try {
+      const rows = await db.list('branches')
+      setItems(rows)
+      setLoadError('')
+    } catch (error) {
+      setLoadError(userFacingError(error, 'Could not load branches. Try again in a moment.', 'Load branches'))
+    }
+  }
+  useEffect(()=>{ void load() }, [])
   useSyncRefresh(load)
 
   function startCreate() {
@@ -75,10 +84,16 @@ export function BranchesPage() {
         <Button onClick={startCreate} variant="primary"><Plus className="mr-2 h-4 w-4" />{t('Add branch')}</Button>
       </div>
       <Card className="p-0 overflow-visible">
+        {loadError && (
+          <div role="alert" className="flex flex-wrap items-center gap-3 border-b border-brand-line bg-brand-dangerBg px-5 py-3 text-sm text-brand-danger">
+            <span className="flex-1">{loadError}</span>
+            <Button variant="secondary" size="sm" onClick={() => { void load() }}>{t('Retry')}</Button>
+          </div>
+        )}
         <div className="flex items-center border-b border-brand-line px-5 py-4">
           <div className="relative w-full max-w-md">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
-            <Input value={search} onChange={event => setSearch(event.target.value)} placeholder={t('Search branches')} className="pl-10" />
+            <Input value={search} onChange={event => setSearch(event.target.value)} placeholder={t('Search branches')} aria-label={t('Search branches')} className="pl-10" />
           </div>
           <span className="ml-auto text-xs font-medium text-brand-muted">{t('{count} branches', { count: filtered.length })}</span>
         </div>
@@ -101,7 +116,7 @@ export function BranchesPage() {
               </div>
             </div>
           ))}
-          {!filtered.length && <div className="px-5 py-14 text-center text-sm text-brand-muted">{t(search ? 'No branches match your search.' : 'No branches yet.')}</div>}
+          {!filtered.length && !loadError && <div className="px-5 py-14 text-center text-sm text-brand-muted">{t(search ? 'No branches match your search.' : 'No branches yet.')}</div>}
         </div>
         <Pagination
           page={pagination.page}
@@ -114,9 +129,9 @@ export function BranchesPage() {
 
       <Modal open={open} onClose={()=>{ setOpen(false); clear() }} title={editingId ? 'Edit branch' : 'Add branch'} description="Branch details are used for rooms, staff and reports.">
         <form onSubmit={save} className="grid gap-5">
-          <div className="grid gap-2"><label className="text-sm font-medium">{t('Branch name')}</label><Input value={name} onChange={event=>setName(event.target.value)} placeholder={t('Woliso Main')} required /></div>
-          <div className="grid gap-2"><label className="text-sm font-medium">{t('Location')}</label><Input value={location} onChange={event=>setLocation(event.target.value)} placeholder={t('City or address')} /></div>
-          <div className="grid gap-2"><label className="text-sm font-medium">{t('Phone')}</label><Input value={phone} onChange={event=>setPhone(event.target.value)} placeholder={t('Phone number')} /></div>
+          <div className="grid gap-2"><label htmlFor="branch-name" className="text-sm font-medium">{t('Branch name')}</label><Input id="branch-name" value={name} onChange={event=>setName(event.target.value)} placeholder={t('Woliso Main')} required /></div>
+          <div className="grid gap-2"><label htmlFor="branch-location" className="text-sm font-medium">{t('Location')}</label><Input id="branch-location" value={location} onChange={event=>setLocation(event.target.value)} placeholder={t('City or address')} /></div>
+          <div className="grid gap-2"><label htmlFor="branch-phone" className="text-sm font-medium">{t('Phone')}</label><Input id="branch-phone" value={phone} onChange={event=>setPhone(event.target.value)} placeholder={t('Phone number')} /></div>
           <div className="flex justify-end gap-3 border-t border-brand-line pt-5">
             <Button type="button" variant="secondary" onClick={()=>{ setOpen(false); clear() }}>{t('Cancel')}</Button>
             <Button type="submit" variant="primary">{t(editingId ? 'Save changes' : 'Create branch')}</Button>

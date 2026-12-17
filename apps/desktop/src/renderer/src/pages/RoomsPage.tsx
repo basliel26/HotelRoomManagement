@@ -321,7 +321,7 @@ export function RoomsPage() {
           <div className="border-b border-brand-line px-5 py-4">
             <div className="relative w-full max-w-md">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
-              <Input value={search} onChange={event=>setSearch(event.target.value)} placeholder={view === 'rooms' ? 'Search rooms' : 'Search room types'} className="pl-10" />
+              <Input value={search} onChange={event=>setSearch(event.target.value)} placeholder={view === 'rooms' ? 'Search rooms' : 'Search room types'} aria-label={t(view === 'rooms' ? 'Search rooms' : 'Search room types')} className="pl-10" />
             </div>
             {view === 'rooms' && isAdmin && activeBranchId && (
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">

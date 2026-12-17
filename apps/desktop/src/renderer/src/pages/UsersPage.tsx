@@ -150,7 +150,7 @@ export function UsersPage() {
         <div className="flex items-center border-b border-brand-line px-5 py-4">
           <div className="relative w-full max-w-md">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
-            <Input value={search} onChange={event=>setSearch(event.target.value)} placeholder={t('Search staff')} className="pl-10" />
+            <Input value={search} onChange={event=>setSearch(event.target.value)} placeholder={t('Search staff')} aria-label={t('Search staff')} className="pl-10" />
           </div>
           <span className="ml-auto text-xs font-medium text-brand-muted">{t('{count} users', { count: users.length })}</span>
         </div>
@@ -184,16 +184,16 @@ export function UsersPage() {
 
       <Modal open={open} onClose={()=>{ if (!busy) { setOpen(false); setEditingId(null) } }} title={editingId ? 'Edit staff member' : 'Add staff member'} description={editingId ? 'Update staff profile details and branch access.' : 'Create a sign-in account and assign its hotel role.'} size="lg">
           <form onSubmit={submitUser} className="grid gap-4">
-            {!editingId && <Input placeholder={t('Email')} type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})} required />}
-            <Input placeholder={t('Username')} value={form.username} onChange={e=>setForm({...form,username:e.target.value})} required />
-            <Input placeholder={t('Full name')} value={form.full_name} onChange={e=>setForm({...form,full_name:e.target.value})} />
-            {!editingId && <Input placeholder={t('Password (min 6 chars)')} type="text" value={form.password} onChange={e=>setForm({...form,password:e.target.value})} required minLength={6} />}
-            <Select value={form.role} onChange={e=>setForm({...form,role:e.target.value as UserForm['role']})}>
+            {!editingId && <Input placeholder={t('Email')} aria-label={t('Email')} type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})} required />}
+            <Input placeholder={t('Username')} aria-label={t('Username')} value={form.username} onChange={e=>setForm({...form,username:e.target.value})} required />
+            <Input placeholder={t('Full name')} aria-label={t('Full name')} value={form.full_name} onChange={e=>setForm({...form,full_name:e.target.value})} />
+            {!editingId && <Input placeholder={t('Password (min 6 chars)')} aria-label={t('Password (min 6 chars)')} type="text" value={form.password} onChange={e=>setForm({...form,password:e.target.value})} required minLength={6} />}
+            <Select aria-label={t('Role')} value={form.role} onChange={e=>setForm({...form,role:e.target.value as UserForm['role']})}>
               <option value="receptionist">{t('Receptionist')}</option>
               <option value="admin">{t('Admin')}</option>
             </Select>
             {form.role === 'receptionist' && (
-              <Select value={form.branch_id} onChange={e=>setForm({...form,branch_id:e.target.value})} required>
+              <Select aria-label={t('Assigned branch')} value={form.branch_id} onChange={e=>setForm({...form,branch_id:e.target.value})} required>
                 <option value="">{t('Select branch')}</option>
                 {branches.map(b =><option key={b.id} value={b.id}>{b.name}</option>)}
               </Select>

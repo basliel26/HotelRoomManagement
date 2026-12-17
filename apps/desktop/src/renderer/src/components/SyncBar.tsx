@@ -40,14 +40,19 @@ export function SyncBar() {
   }, [setSyncError, t])
   useEffect(() => {
     syncNow()
-    const t = setInterval(syncNow, 30000)
-    return () => clearInterval(t)
+    const interval = setInterval(syncNow, 30000)
+    const requestSync = () => { void syncNow() }
+    window.addEventListener('hrm:sync-request', requestSync)
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener('hrm:sync-request', requestSync)
+    }
   }, [syncNow])
   return (
     <>
       <div className="flex items-center gap-2">
         {errorDetails ? (
-          <button type="button" onClick={()=>setErrorOpen(true)} className="max-w-28 truncate text-[11px] font-medium text-brand-danger underline underline-offset-2 sm:max-w-48" title={t('View sync status')}>
+          <button type="button" onClick={()=>setErrorOpen(true)} className="max-w-48 break-words text-left text-[11px] font-medium leading-tight text-brand-danger underline underline-offset-2" title={t('View sync status')}>
             {t('Sync needs attention')}
           </button>
         ) : (

@@ -166,7 +166,7 @@ export function NotificationsPage() {
             key={notification.id}
             type="button"
             onClick={() => navigate(notification.destination)}
-            className="flex w-full items-start gap-4 border-b border-brand-line px-5 py-4 text-left transition-colors last:border-b-0 hover:bg-brand-panel2 focus:bg-brand-panel2 focus:outline-none"
+            className="flex w-full items-start gap-4 border-b border-brand-line px-5 py-4 text-left transition-colors last:border-b-0 hover:bg-brand-panel2 focus:bg-brand-panel2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/40"
           >
             <span className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
               notification.tone === 'danger'

@@ -4,6 +4,44 @@ import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from '../lib/usePagination'
 import { userFacingError } from '../lib/userFacingError'
 import { useLocale } from '../context/LocaleContext'
 
+const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+function useOverlayFocus(open: boolean, onClose: () => void, containerRef: React.RefObject<HTMLElement | null>) {
+  const closeRef = useRef(onClose)
+  useEffect(() => { closeRef.current = onClose }, [onClose])
+  useEffect(() => {
+    if (!open) return
+    const previous = document.activeElement as HTMLElement | null
+    const focusableItems = () => Array.from(containerRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? [])
+      .filter(element => element.getClientRects().length > 0)
+    focusableItems()[0]?.focus()
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closeRef.current()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const items = focusableItems()
+      if (!items.length) return
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      previous?.focus()
+    }
+  }, [open, containerRef])
+}
+
 export function Card({ children, className = '', ...props }: PropsWithChildren<{ className?: string } & React.HTMLAttributes<HTMLDivElement>>) {
   return <div className={`card ${className}`} {...props}>{children}</div>
 }
@@ -134,8 +172,8 @@ export function OverflowMenu({
               }}
               className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm focus:outline-none ${
                 action.destructive
-                  ? 'text-brand-danger hover:bg-brand-dangerBg focus:bg-brand-dangerBg'
-                  : 'text-brand-text hover:bg-brand-panel2 focus:bg-brand-panel2'
+                  ? 'text-brand-danger hover:bg-brand-dangerBg focus:bg-brand-dangerBg focus-visible:ring-2 focus-visible:ring-brand-accent/40'
+                  : 'text-brand-text hover:bg-brand-panel2 focus:bg-brand-panel2 focus-visible:ring-2 focus-visible:ring-brand-accent/40'
               }`}
             >
               {action.icon}
@@ -292,12 +330,21 @@ export function Section({ children, className = '' }: { children?: React.ReactNo
   return <div className={`mb-6 ${className}`}>{children}</div>
 }
 
-export function Dialog({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
+export function Dialog({ open, onClose, label, children }: { open: boolean; onClose: () => void; label?: string; children: React.ReactNode }) {
   const { t } = useLocale()
+  const dialogRef = useRef<HTMLDivElement | null>(null)
+  useOverlayFocus(open, onClose, dialogRef)
   if (!open) return null
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/45 backdrop-blur-sm" onClick={onClose}>
-      <div className="bg-brand-panel border border-brand-line rounded-2xl p-6 shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t(label ?? 'Dialog')}
+        className="bg-brand-panel border border-brand-line rounded-2xl p-6 shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
         {children}
         <div className="mt-4 flex justify-end">
           <Button variant="secondary" size="sm" onClick={onClose}>
@@ -325,20 +372,24 @@ export function Modal({
   children: React.ReactNode
 }) {
   const { t } = useLocale()
+  const dialogRef = useRef<HTMLDivElement | null>(null)
+  const titleId = useId()
+  useOverlayFocus(open, onClose, dialogRef)
   if (!open) return null
   const maxWidth = size === 'sm' ? 'max-w-md' : size === 'lg' ? 'max-w-3xl' : 'max-w-xl'
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/45 backdrop-blur-sm" onClick={onClose}>
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label={t(title)}
+        aria-labelledby={titleId}
         className={`max-h-[92vh] w-full ${maxWidth} overflow-hidden rounded-2xl border border-brand-line bg-brand-panel shadow-2xl`}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 border-b border-brand-line px-6 py-5">
           <div>
-            <h2 className="text-xl font-bold tracking-tight text-brand-text">{t(title)}</h2>
+            <h2 id={titleId} className="text-xl font-bold tracking-tight text-brand-text">{t(title)}</h2>
             {description && <p className="mt-1 text-sm text-brand-muted">{t(description)}</p>}
           </div>
           <button type="button" onClick={onClose} aria-label={t('Close')} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-brand-line text-brand-muted hover:bg-brand-panel2 hover:text-brand-text">×</button>
@@ -474,7 +525,7 @@ export function SlidingTabs<T extends string>({
             tabIndex={activeTab === tab.id ? 0 : -1}
             onClick={() => selectTab(tab.id)}
             onKeyDown={event => handleTabKeyDown(event, index)}
-            className={`flex flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 py-3 text-xs font-semibold transition-colors sm:text-sm ${activeTab === tab.id ? 'text-brand-accent' : 'text-brand-muted hover:text-brand-text'}`}
+            className={`flex flex-1 items-center justify-center gap-2 whitespace-normal break-words px-3 py-3 text-xs font-semibold leading-snug transition-colors sm:whitespace-nowrap sm:text-sm ${activeTab === tab.id ? 'text-brand-accent' : 'text-brand-muted hover:text-brand-text'}`}
           >
             {tab.icon}{t(tab.label)}
           </button>
@@ -491,7 +542,7 @@ export function SlidingTabs<T extends string>({
         role="tabpanel"
         aria-labelledby={`${idPrefix}-tab-${activeTab}`}
         tabIndex={0}
-        className={`tab-panel-enter tab-panel-${direction} outline-none`}
+        className={`tab-panel-enter tab-panel-${direction} focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/40`}
       >
         {children}
       </div>
@@ -499,12 +550,21 @@ export function SlidingTabs<T extends string>({
   )
 }
 
-export function Drawer({ open, onClose, side = 'right', children }: { open: boolean; onClose: () => void; side?: 'left' | 'right'; children: React.ReactNode }) {
+export function Drawer({ open, onClose, side = 'right', label, children }: { open: boolean; onClose: () => void; side?: 'left' | 'right'; label?: string; children: React.ReactNode }) {
   const { t } = useLocale()
+  const drawerRef = useRef<HTMLDivElement | null>(null)
+  useOverlayFocus(open, onClose, drawerRef)
   if (!open) return null
   return (
     <div className={`fixed inset-0 z-50 flex items-center ${side === 'left' ? 'justify-start' : 'justify-end'} p-4 bg-black/60 backdrop-blur-sm`} onClick={onClose}>
-      <div className="bg-brand-panel border border-brand-line rounded-card p-6 shadow-xl w-full max-w-md h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={drawerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t(label ?? 'Dialog')}
+        className="bg-brand-panel border border-brand-line rounded-card p-6 shadow-xl w-full max-w-md h-[85vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
         {children}
         <div className="mt-4 flex justify-end">
           <Button variant="secondary" size="sm" onClick={onClose}>

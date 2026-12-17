@@ -2,6 +2,8 @@ import { supabase } from './supabase'
 import { db, syncApi, meta } from './db'
 import { idCaptureApi, idScanQueueApi } from './idScans'
 import type { MealService, Rental } from '@hrm/domain'
+import { fetchAllPages } from './syncPagination'
+import { deleteRemoteRecord } from './remoteDelete'
 
 const TABLES = ['branches','profiles','room_types','rooms','breakfast_types','rentals','rental_payments','meal_services'] as const
 type SyncTable = typeof TABLES[number]
@@ -19,11 +21,14 @@ function asRecord(value: unknown): Record<string, unknown> {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  if (error instanceof Error) return error.message
+  if (error && typeof error === 'object' && 'message' in error) return String(error.message)
+  return String(error)
 }
 
 export async function runSync() {
-  if (!supabase) return { pushed: 0, pulled: 0, scans: 0, error: 'Supabase not configured' }
+  const client = supabase
+  if (!client) return { pushed: 0, pulled: 0, scans: 0, error: 'Supabase not configured' }
   let pushed = 0
   let pulled = 0
   let scans = 0
@@ -36,7 +41,7 @@ export async function runSync() {
         const res = await fetch(fileData.dataUrl)
         const blob = await res.blob()
         const file = new File([blob], `${scan.side}.jpg`, { type: blob.type || 'image/jpeg' })
-        const { error } = await supabase.storage.from('id-scans').upload(scan.remote_path, file, { upsert: true, contentType: file.type })
+        const { error } = await client.storage.from('id-scans').upload(scan.remote_path, file, { upsert: true, contentType: file.type })
         if (error) throw error
         const rentals = await db.list('rentals', scan.branch_id)
         const rental = rentals.find(r => r.id === scan.rental_id)
@@ -84,7 +89,7 @@ export async function runSync() {
         clean.room_id = roomId
       }
       if (item.table_name === 'profiles') {
-        const { data: remoteProfile, error: profileError } = await supabase
+        const { data: remoteProfile, error: profileError } = await client
           .from('profiles')
           .select('deleted_at')
           .eq('id', item.record_id)
@@ -105,13 +110,18 @@ export async function runSync() {
         const now = new Date().toISOString()
         const deletedAt = typeof payload.deleted_at === 'string' ? payload.deleted_at : now
         const updatedAt = typeof payload.updated_at === 'string' ? payload.updated_at : now
-        const { error } = await supabase.from(item.table_name).upsert({ id: item.record_id, deleted_at: deletedAt, updated_at: updatedAt }, { onConflict: 'id' })
-        if (error) {
-          const { error: delErr } = await supabase.from(item.table_name).delete().eq('id', item.record_id)
-          if (delErr) { await syncApi.markError(item.id); errors.push(`${item.table_name} delete: ${delErr.message}`); continue }
+        try {
+          await deleteRemoteRecord(
+            () => client.from(item.table_name).update({ deleted_at: deletedAt, updated_at: updatedAt }).eq('id', item.record_id),
+            () => client.from(item.table_name).delete().eq('id', item.record_id)
+          )
+        } catch (error) {
+          await syncApi.markError(item.id)
+          errors.push(`${item.table_name} delete: ${errorMessage(error)}`)
+          continue
         }
       } else {
-        const { error } = await supabase.from(item.table_name).upsert(clean, { onConflict: 'id' })
+        const { error } = await client.from(item.table_name).upsert(clean, { onConflict: 'id' })
         if (error) { await syncApi.markError(item.id); errors.push(`${item.table_name} upsert: ${error.message}`); continue }
       }
       await syncApi.markSynced([item.id])
@@ -123,12 +133,23 @@ export async function runSync() {
     if (last && last > new Date(Date.now() + 5 * 60 * 1000).toISOString()) last = ''
     let maxSeen = last
     for (const table of TABLES) {
-      let q = supabase.from(table).select('*').order('updated_at', { ascending: true }).limit(1000)
-      if (last) q = q.gt('updated_at', last)
-      const { data, error } = await q
-      if (error) { errors.push(`${table} pull: ${error.message}`); continue }
-      if (!data) continue
-      for (const row of data) {
+      let rows: unknown[]
+      try {
+        rows = await fetchAllPages(async (from, to) => {
+          let q = client.from(table).select('*')
+            .order('updated_at', { ascending: true })
+            .order('id', { ascending: true })
+          if (last) q = q.gte('updated_at', last)
+          const { data, error } = await q.range(from, to)
+          if (error) throw new Error(error.message)
+          return data ?? []
+        }, 1000)
+      } catch (error) {
+        errors.push(`${table} pull: ${errorMessage(error)}`)
+        continue
+      }
+      for (const value of rows) {
+        const row = asRecord(value)
         await syncApi.applyRemote(table, row); pulled++
         const u = String(row.updated_at || '')
         if (u > maxSeen) maxSeen = u

@@ -47,7 +47,8 @@ html, body, #root {
   min-height: 100vh;
   background: rgb(var(--brand-bg));
   color: rgb(var(--brand-text));
-  font-family: Montserrat, system-ui, sans-serif;
+  font-family: Montserrat, 'Noto Sans Ethiopic', Ebrima, Nyala, system-ui, sans-serif;
+  line-height: 1.5;
   overflow-x: hidden;
 }
 

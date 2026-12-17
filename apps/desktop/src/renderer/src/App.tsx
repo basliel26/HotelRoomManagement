@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import type { Profile } from '@hrm/domain'
@@ -61,6 +61,8 @@ function AuthenticatedApp({
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [signOutOpen, setSignOutOpen] = useState(false)
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null)
+  const navRef = useRef<HTMLElement | null>(null)
   const location = useLocation()
   const initials = (profile.full_name || profile.username || 'U')
     .split(' ')
@@ -108,6 +110,18 @@ function AuthenticatedApp({
     setSidebarOpen(false)
   }
 
+  useEffect(() => {
+    if (!sidebarOpen) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setSidebarOpen(false)
+      menuButtonRef.current?.focus()
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    navRef.current?.querySelector<HTMLElement>('a')?.focus()
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [sidebarOpen])
+
   const sidebarWidth = sidebarCollapsed ? 'lg:w-20' : 'lg:w-64'
   const mainOffset = sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'
 
@@ -116,9 +130,10 @@ function AuthenticatedApp({
       <header className={`fixed top-0 left-0 right-0 z-40 h-[72px] border-b border-brand-line bg-brand-panel/95 backdrop-blur flex items-center justify-between px-4 sm:px-6 transition-[left] duration-300 ease-in-out motion-reduce:transition-none ${sidebarCollapsed ? 'lg:left-20' : 'lg:left-64'}`}>
         <div className="flex items-center gap-3">
           <button
+            ref={menuButtonRef}
             type="button"
             onClick={toggleMobileSidebar}
-            className="rounded-lg p-2 text-brand-muted hover:bg-brand-panel2 hover:text-brand-text lg:hidden"
+            className="rounded-lg p-2 text-brand-muted hover:bg-brand-panel2 hover:text-brand-text focus-visible:ring-2 focus-visible:ring-brand-accent/40 lg:hidden"
             aria-label={t(sidebarOpen ? 'Close navigation menu' : 'Open navigation menu')}
             aria-expanded={sidebarOpen}
             aria-controls="primary-navigation"
@@ -126,7 +141,7 @@ function AuthenticatedApp({
             <Menu className="h-5 w-5" />
           </button>
           <div className="hidden min-w-0 flex-col sm:flex">
-            <span className="truncate text-lg font-bold tracking-tight text-brand-text lg:text-xl">{currentPage.title}</span>
+            <span className="break-words text-lg font-bold leading-tight tracking-tight text-brand-text lg:text-xl">{currentPage.title}</span>
             {currentPage.description && <span className="hidden text-xs text-brand-muted xl:block">{currentPage.description}</span>}
           </div>
         </div>
@@ -148,10 +163,16 @@ function AuthenticatedApp({
       </header>
 
       {sidebarOpen && (
-        <div className="fixed inset-0 z-10 bg-slate-900/25 backdrop-blur-sm lg:hidden" onClick={closeSidebar} />
+        <button
+          type="button"
+          aria-label={t('Close navigation menu')}
+          className="fixed inset-0 z-10 bg-slate-900/25 backdrop-blur-sm lg:hidden"
+          onClick={() => { closeSidebar(); menuButtonRef.current?.focus() }}
+        />
       )}
 
       <aside
+        ref={navRef}
         id="primary-navigation"
         className={`fixed left-0 z-20 w-64 ${sidebarWidth} top-[72px] h-[calc(100vh-72px)] border-r border-brand-line bg-brand-dark transform transition-all duration-300 ease-in-out motion-reduce:transition-none ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:top-0 lg:h-screen lg:translate-x-0 overflow-y-auto`}
       >
@@ -175,7 +196,7 @@ function AuthenticatedApp({
           </button>
         </div>
         <nav className="flex flex-col gap-1 px-3 pt-6 pb-24">
-          <p className={`mb-3 max-h-4 overflow-hidden whitespace-nowrap px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-100/50 transition-all duration-300 ease-in-out motion-reduce:transition-none ${sidebarCollapsed ? 'lg:mb-0 lg:max-h-0 lg:px-0 lg:opacity-0' : 'opacity-100'}`}>{t('Workspace')}</p>
+          <p className={`mb-3 break-words px-3 text-xs font-semibold leading-snug text-emerald-100/50 transition-all duration-300 ease-in-out motion-reduce:transition-none ${sidebarCollapsed ? 'lg:mb-0 lg:max-h-0 lg:px-0 lg:opacity-0' : 'opacity-100'}`}>{t('Workspace')}</p>
           {nav.map((n) => (
             <div key={n.to} className="mb-1">
               <NavLink
@@ -189,7 +210,7 @@ function AuthenticatedApp({
                 }
               >
                 {n.icon}
-                <span className={`block max-w-40 overflow-hidden whitespace-nowrap transition-[max-width,opacity,transform] duration-300 ease-in-out motion-reduce:transition-none ${sidebarCollapsed ? 'lg:max-w-0 lg:-translate-x-1 lg:opacity-0' : 'opacity-100'}`}>{n.label}</span>
+                <span className={`block max-w-40 break-words leading-snug transition-[max-width,opacity,transform] duration-300 ease-in-out motion-reduce:transition-none ${sidebarCollapsed ? 'lg:max-w-0 lg:-translate-x-1 lg:opacity-0' : 'opacity-100'}`}>{n.label}</span>
                 {!!n.badgeCount && (
                   <>
                     <span className={`ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-brand-danger px-1.5 py-0.5 text-[10px] font-bold text-white ${sidebarCollapsed ? 'lg:hidden' : ''}`}>

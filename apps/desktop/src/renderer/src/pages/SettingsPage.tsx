@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { SyncOutboxItem } from '@hrm/domain'
 import { Database, Download, FolderOpen, LockKeyhole, Palette, RefreshCw, UserRound } from 'lucide-react'
 import { db } from '../lib/db'
 import { supabase, supabaseConfigured } from '../lib/supabase'
@@ -24,6 +25,7 @@ export function SettingsPage({ onRequestSignOut }: { onRequestSignOut: () => voi
     companion: false,
     version: '',
     outboxPending: 0,
+    failedOutbox: [] as SyncOutboxItem[],
     scanPending: 0,
     lastSync: '',
     error: '',
@@ -35,9 +37,10 @@ export function SettingsPage({ onRequestSignOut }: { onRequestSignOut: () => voi
   async function refreshDiagnostics() {
     setDiag(prev => ({ ...prev, checking: true }))
     try {
-      const [status, outbox, scans, lastSync] = await Promise.all([
+      const [status, outbox, failed, scans, lastSync] = await Promise.all([
         window.hrm.idCapture.status(),
         window.hrm.sync.getOutbox(200),
+        window.hrm.sync.getFailed(200),
         window.hrm.idScan.pending(50),
         window.hrm.meta.get('last_sync_at')
       ])
@@ -47,6 +50,7 @@ export function SettingsPage({ onRequestSignOut }: { onRequestSignOut: () => voi
         companion: Boolean(status.companion),
         version: status.version || '',
         outboxPending: Array.isArray(outbox) ? outbox.length : 0,
+        failedOutbox: Array.isArray(failed) ? failed : [],
         scanPending: Array.isArray(scans) ? scans.length : 0,
         lastSync: lastSync || '',
         error: status.error
@@ -60,6 +64,17 @@ export function SettingsPage({ onRequestSignOut }: { onRequestSignOut: () => voi
         checking: false,
         error: userFacingError(e, 'Could not load system status. Try refreshing in a moment.', 'Load system status')
       }))
+    }
+  }
+
+  async function retryOutbox(ids: number[] = []) {
+    try {
+      await window.hrm.sync.retry(ids)
+      toast.success(t(ids.length ? 'Queued change will be retried on the next sync.' : 'Queued changes will be retried on the next sync.'))
+      window.dispatchEvent(new Event('hrm:sync-request'))
+      await refreshDiagnostics()
+    } catch (e) {
+      toast.error(userFacingError(e, 'Could not retry queued changes. Try again in a moment.', 'Retry queued changes'))
     }
   }
 
@@ -209,9 +224,29 @@ export function SettingsPage({ onRequestSignOut }: { onRequestSignOut: () => voi
             <div className="flex justify-between gap-3"><span className="text-brand-muted">{t('Phone companion')}</span>{statusValue(diag.companion, 'Online')}</div>
             <div className="flex justify-between gap-3"><span className="text-brand-muted">{t('Connected devices')}</span><span className="text-right font-medium">{diag.devices.length ? diag.devices.join(', ') : t('None')}</span></div>
             <div className="flex justify-between gap-3"><span className="text-brand-muted">{t('Pending changes')}</span><span className="font-medium">{diag.outboxPending}</span></div>
+            <div className="flex justify-between gap-3"><span className="text-brand-muted">{t('Persistent failures')}</span><span className="font-medium">{diag.failedOutbox.length}</span></div>
             <div className="flex justify-between gap-3"><span className="text-brand-muted">{t('Pending ID scans')}</span><span className="font-medium">{diag.scanPending}</span></div>
             <div className="flex justify-between gap-3 sm:col-span-2"><span className="text-brand-muted">{t('Last successful sync')}</span><span className="break-all text-right font-medium">{diag.lastSync ? new Date(diag.lastSync).toLocaleString(language === 'am' ? 'am-ET' : language === 'om' ? 'om-ET' : 'en-US') : t('Not synced yet')}</span></div>
           </div>
+          {diag.failedOutbox.length > 0 && (
+            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-amber-900">{t('Changes needing attention')}</h3>
+                <Button variant="secondary" size="sm" onClick={() => { void retryOutbox() }}>{t('Retry all')}</Button>
+              </div>
+              <p className="mt-1 text-xs leading-5 text-amber-800">{t('These changes stay on this device. We retry them with longer gaps, and nothing is discarded.')}</p>
+              <ul className="mt-3 divide-y divide-amber-200">
+                {diag.failedOutbox.map(item => (
+                  <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-xs">
+                    <span className="min-w-0 flex-1 break-all font-medium text-amber-900">{t('{table} · {record}', { table: item.table_name, record: item.record_id })}</span>
+                    <span className="text-amber-800">{t('{count} failed attempts', { count: item.retry_count })}</span>
+                    <span className="text-amber-800">{item.next_attempt_at ? t('Next try {time}', { time: new Date(item.next_attempt_at).toLocaleString(language === 'am' ? 'am-ET' : language === 'om' ? 'om-ET' : 'en-US') }) : t('Ready to retry')}</span>
+                    <Button variant="secondary" size="sm" onClick={() => { void retryOutbox([item.id]) }}>{t('Retry now')}</Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {diag.error && <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{diag.error}</p>}
           <div className="mt-4 border-t border-brand-line pt-3 text-xs text-brand-muted">
             <div>{t('App version')} {window.hrm.version}</div>

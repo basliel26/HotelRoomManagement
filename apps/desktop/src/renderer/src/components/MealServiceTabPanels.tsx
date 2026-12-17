@@ -139,7 +139,7 @@ export function MealHistoryPanel({
   return (
     <Card>
       <PageHeader title="Meal history" description={t('{count} meal records', { count: meals.length })} />
-      <Select value={historyRental} onChange={event => onHistoryRentalChange(event.target.value)} className="mb-4 mt-4 w-fit max-w-xs">
+      <Select value={historyRental} onChange={event => onHistoryRentalChange(event.target.value)} aria-label={t('Filter by rental')} className="mb-4 mt-4 w-fit max-w-full sm:max-w-xs">
         <option value="">All rentals</option>
         {rentals.map(rental => <option key={rental.id} value={rental.id}>{rental.customer_name}</option>)}
       </Select>

@@ -2,7 +2,7 @@ import { ipcMain, shell } from 'electron'
 import { join } from 'path'
 import { app } from 'electron'
 import type { DatabaseListTableName, DatabaseTableName } from '@hrm/domain'
-import { listTable, listAll, upsertRow, softDelete, getOutbox, markOutboxSynced, markOutboxError, applyRemoteRow, getMeta, setMeta, queueIdScan, listPendingIdScans, markIdScanUploaded, markIdScanError } from './db'
+import { listTable, listAll, upsertRow, softDelete, getOutbox, getFailedOutbox, retryOutbox, markOutboxSynced, markOutboxError, applyRemoteRow, getMeta, setMeta, queueIdScan, listPendingIdScans, markIdScanUploaded, markIdScanError } from './db'
 import { captureIdScan, idCaptureStatus, readIdScan } from './idCapture'
 
 export function registerIpc() {
@@ -11,6 +11,8 @@ export function registerIpc() {
   ipcMain.handle('db:upsert', async (_e, table: string, row: unknown) => upsertRow(table, row))
   ipcMain.handle('db:delete', async (_e, table: string, id: string) => softDelete(table, id))
   ipcMain.handle('sync:getOutbox', async (_e, limit?: number) => getOutbox(limit ?? 50))
+  ipcMain.handle('sync:getFailed', async (_e, limit?: number) => getFailedOutbox(limit ?? 200))
+  ipcMain.handle('sync:retry', async (_e, ids?: number[]) => retryOutbox(ids ?? []))
   ipcMain.handle('sync:markSynced', async (_e, ids: number[]) => markOutboxSynced(ids))
   ipcMain.handle('sync:markError', async (_e, id: number) => markOutboxError(id))
   ipcMain.handle('sync:applyRemote', async (_e, table: string, row: unknown) => applyRemoteRow(table, row))

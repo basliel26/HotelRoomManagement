@@ -22,7 +22,7 @@ export function RentalScansDialog({
   if (!rental) return null
 
   return (
-    <Dialog open onClose={onClose}>
+    <Dialog open onClose={onClose} label="ID scans">
       <PageHeader title="ID scans" />
       <div className="mb-4 text-sm text-brand-muted">{rental.customer_name}</div>
       {(['front', 'back'] as const).map(side => {

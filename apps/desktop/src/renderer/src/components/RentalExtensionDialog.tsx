@@ -28,7 +28,7 @@ export function RentalExtensionDialog({
   onSave: () => void
 }) {
   return (
-    <Dialog open onClose={onClose}>
+    <Dialog open onClose={onClose} label="Extend stay">
       <PageHeader title="Extend stay" />
       <div className="mb-3 text-sm text-brand-muted">{rental.customer_name}</div>
       <div className="mb-3 text-sm text-brand-muted">Current checkout: {currentCheckout}</div>
